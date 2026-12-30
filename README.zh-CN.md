@@ -37,7 +37,7 @@ node dist/cli/main.js doctor
 npm run ext:build
 ```
 
-将自动执行 AMO 静态合规门禁（校验 `gecko.id=tabpipe@isot.si`、`strict_min_version=140.0`、`data_collection_permissions`、零 `eval`/零 `innerHTML`），并输出 `dist-extension/tabpipe-firefox-0.1.0.xpi` 与对应源码包。
+将自动执行 AMO 静态合规门禁（校验 `gecko.id=tabpipe@isot.si`、`strict_min_version=140.0`、`data_collection_permissions`、零 `eval`/零 `innerHTML`），并输出 `dist-extension/tabpipe-firefox-0.2.0.xpi` 与对应源码包。
 
 - 主页：[https://isot.si/tabpipe/](https://isot.si/tabpipe/)
 - 许可：MIT

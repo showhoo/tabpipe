@@ -86,14 +86,12 @@ node dist/cli/main.js doctor
 
 ## Connect Firefox (Engine 1 — Zero Restart)
 
-1. Start the local daemon and copy the per-install pairing token:
+1. Load `extension/manifest.json` temporarily via `about:debugging#/runtime/this-firefox` (or install the built `.xpi` from `npm run ext:build`).
+2. Run 1-click pairing (or paste `tabpipe daemon token` into the **TabPipe** toolbar popup):
    ```bash
-   tabpipe daemon start
-   tabpipe daemon token
+   tabpipe pair
    ```
-2. Load `extension/manifest.json` temporarily via `about:debugging#/runtime/this-firefox` (or install the built `.xpi` from `npm run ext:build`).
-3. Click the **TabPipe** toolbar icon, paste the token, and click **Connect**.
-4. Pipe your logged-in Firefox tabs from the terminal:
+3. Pipe your logged-in Firefox tabs from the terminal:
    ```bash
    tabpipe browser tabs
    tabpipe browser snapshot

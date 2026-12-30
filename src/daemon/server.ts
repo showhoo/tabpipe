@@ -286,7 +286,8 @@ export class TabPipeDaemon {
     body{background:radial-gradient(520px 260px at 80% -10%,rgba(56,189,248,.12),transparent 70%),var(--bg);color:var(--text);font-family:"Segoe UI Variable Text",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;display:grid;place-items:center;min-height:92vh;margin:0;padding:24px}
     .card{width:100%;max-width:480px;background:linear-gradient(180deg,var(--card-hi),var(--card));border:1px solid var(--border);box-shadow:inset 0 1px 0 var(--rim),0 20px 48px rgba(0,0,0,.45);border-radius:14px;padding:26px 28px;display:flex;flex-direction:column;gap:14px}
     .top{display:flex;align-items:center;justify-content:space-between;gap:12px}
-    .brand{font-size:13px;font-weight:600;color:var(--muted)}
+    .brand{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--muted)}
+    .brand svg{width:24px;height:24px;flex-shrink:0;filter:drop-shadow(0 2px 6px rgba(0,0,0,.45))}
     .pill{font-family:"Cascadia Mono",ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid var(--border);background:rgba(159,176,199,.1);color:var(--muted)}
     html[data-pair-state="connected"] .pill{border-color:rgba(215,251,61,.45);background:rgba(215,251,61,.12);color:var(--signal)}
     html[data-pair-state="denied"] .pill{border-color:rgba(248,113,113,.45);background:rgba(127,29,29,.28);color:#fecaca}
@@ -308,7 +309,7 @@ export class TabPipeDaemon {
 <body>
   <main class="card">
     <div class="top">
-      <span class="brand">TabPipe · 页流</span>
+      <span class="brand"><svg viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="pbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#17132E"/><stop offset="100%" stop-color="#06050F"/></linearGradient><linearGradient id="prt" x1="0" y1="0" x2="1" y2=".9"><stop offset="0%" stop-color="#67E8F9"/><stop offset="46%" stop-color="#3B82F6"/><stop offset="100%" stop-color="#8B5CF6"/></linearGradient><linearGradient id="prb" x1="1" y1=".1" x2="0" y2="1"><stop offset="0%" stop-color="#C084FC"/><stop offset="48%" stop-color="#EC4899"/><stop offset="100%" stop-color="#FB7185"/></linearGradient></defs><rect x="16" y="16" width="480" height="480" rx="112" fill="url(#pbg)" stroke="rgba(255,255,255,.22)" stroke-width="10"/><path d="M358 218c28 18 28 58 0 76L184 386c-38 20-76-18-50-52 28-36 94-64 156-88z" fill="url(#prb)"/><path d="M134 178c-26-34 12-72 50-52l174 92c28 18 28 58 0 76-24 14-56 2-90-20l-108-70c-14-9-21-19-26-26z" fill="url(#prt)"/><rect x="316" y="352" width="76" height="28" rx="14" fill="#F8FAFC"/></svg><span>TabPipe · 页流</span></span>
       <span class="pill" id="pair-badge">${valid ? "PAIRING" : "EXPIRED"}</span>
     </div>
     <h1 id="pair-title">${valid ? "Connecting to TabPipe Firefox Extension…" : "Invalid or expired pairing link"}</h1>

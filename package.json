@@ -29,6 +29,7 @@
   "files": [
     "dist",
     "extension",
+    "assets",
     "examples",
     "README*.md",
     "LICENSE"

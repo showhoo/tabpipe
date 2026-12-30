@@ -1,6 +1,8 @@
-# TabPipe (页流)
+<p align="center"><img src="assets/logo.svg" width="108" alt="TabPipe"></p>
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **[한국어](README.ko.md)** · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md)
+<h1 align="center">TabPipe (页流)</h1>
+
+<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <b><a href="README.ko.md">한국어</a></b> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a></p>
 
 > **로그인된 Firefox 탭을 터미널, 셸 스크립트 및 AI 에이전트에 안전하게 파이프로 연결하세요.**
 

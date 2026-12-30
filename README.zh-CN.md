@@ -1,6 +1,8 @@
-# 页流 TabPipe
+<p align="center"><img src="assets/logo.svg" width="108" alt="页流 TabPipe"></p>
 
-[English](README.md) · **[简体中文](README.zh-CN.md)** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md)
+<h1 align="center">页流 TabPipe</h1>
+
+<p align="center"><a href="README.md">English</a> · <b><a href="README.zh-CN.md">简体中文</a></b> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a></p>
 
 > **把已登录的 Firefox 标签页，安全接入本地终端、Shell 脚本与 AI Agent。**
 

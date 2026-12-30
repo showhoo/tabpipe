@@ -1,6 +1,8 @@
-# TabPipe (页流)
+<p align="center"><img src="assets/logo.svg" width="108" alt="TabPipe"></p>
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · **[Español](README.es.md)**
+<h1 align="center">TabPipe (页流)</h1>
+
+<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <b><a href="README.es.md">Español</a></b></p>
 
 > **Conecta de forma segura cualquier pestaña autenticada de Firefox con tu terminal, tus scripts de shell y tus agentes de IA.**
 

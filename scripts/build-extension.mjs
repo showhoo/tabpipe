@@ -169,6 +169,7 @@ const readmeEntries = fs
 
 const sourceEntries = [
   ...collectFiles(extDir, "extension"),
+  { absPath: path.join(root, "assets", "logo.svg"), zipPath: "assets/logo.svg" },
   { absPath: path.join(root, "scripts", "build-extension.mjs"), zipPath: "scripts/build-extension.mjs" },
   { absPath: path.join(root, "package.json"), zipPath: "package.json" },
   ...readmeEntries,

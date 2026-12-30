@@ -257,11 +257,11 @@ export class BidiEngine implements EngineBackend {
         if (this.ws === ws) {
           this.ws = null;
           this.sessionId = null;
-        }
-        for (const [id, call] of this.pending) {
-          clearTimeout(call.timer);
-          call.reject(new Error("BiDi WebSocket connection closed."));
-          this.pending.delete(id);
+          for (const [id, call] of this.pending) {
+            clearTimeout(call.timer);
+            call.reject(new Error("BiDi WebSocket connection closed."));
+            this.pending.delete(id);
+          }
         }
       });
     });

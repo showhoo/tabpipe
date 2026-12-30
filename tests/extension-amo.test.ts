@@ -17,9 +17,21 @@ test("Firefox MV3 extension manifest satisfies 2026 Mozilla AMO requirements", (
   const bg = manifest.background as { scripts?: string[] };
   assert.ok(Array.isArray(bg.scripts) && bg.scripts.includes("background.js"));
 
-  // Check EN and zh_CN locales + icons exist
-  assert.ok(fs.existsSync(path.join(extDir, "_locales/en/messages.json")));
-  assert.ok(fs.existsSync(path.join(extDir, "_locales/zh_CN/messages.json")));
+  // Check EN and zh_CN locales (description <= 132 chars) + icons exist
+  for (const loc of ["en", "zh_CN"]) {
+    const msgPath = path.join(extDir, `_locales/${loc}/messages.json`);
+    assert.ok(fs.existsSync(msgPath), `Missing ${loc} messages.json`);
+    const msgs = JSON.parse(fs.readFileSync(msgPath, "utf8")) as {
+      extensionName?: { message?: string };
+      extensionDescription?: { message?: string };
+    };
+    assert.ok((msgs.extensionDescription?.message?.length ?? 999) <= 132, `${loc} extensionDescription exceeds 132 chars`);
+  }
+
+  // Ensure zero unused permissions (e.g. downloads / activeTab)
+  const perms = manifest.permissions as string[];
+  assert.ok(!perms.includes("downloads"), "manifest must not request unused downloads permission");
+  assert.ok(!perms.includes("activeTab"), "manifest must not request redundant activeTab permission");
   for (const sz of [16, 32, 48, 128]) {
     const icon = path.join(extDir, `icons/icon-${sz}.png`);
     assert.ok(fs.existsSync(icon), `Missing icon-${sz}.png`);

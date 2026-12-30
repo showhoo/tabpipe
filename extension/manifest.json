@@ -38,11 +38,9 @@
     "tabs",
     "scripting",
     "cookies",
-    "activeTab",
     "alarms",
     "storage",
-    "tabGroups",
-    "downloads"
+    "tabGroups"
   ],
   "host_permissions": [
     "http://*/*",

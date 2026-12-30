@@ -4,7 +4,7 @@
     "description": "Extension display name on Mozilla AMO"
   },
   "extensionDescription": {
-    "message": "Pipe logged-in Firefox tabs into your local TabPipe CLI and AI agents with zero-restart extension controls, tab leases, and domain policies.",
-    "description": "Extension short description"
+    "message": "Pipe logged-in browser tabs into local CLI scripts and MCP agents with zero-restart controls, tab leases, and policies.",
+    "description": "Extension short description (<= 132 chars)"
   }
 }

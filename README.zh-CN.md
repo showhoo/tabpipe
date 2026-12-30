@@ -9,22 +9,12 @@
 - **声明式适配器与 OpenCLI 生态兼容**：内置 `hackernews`、`v2ex`、`github`、`page` 适配器，支持纯声明式 `.yaml` 管道（内置沙盒表达式求值器）以及 `tabpipe/compat/opencli` 兼容垫片。
 - **开箱即用 MCP 服务**：运行 `tabpipe mcp` 即可通过 stdio 接入 Claude Code、Codex、Cursor 或 Antigravity。
 
-## 内置高频站点适配器（12 个命名空间 · 28 条命令）
+## 内置高频站点适配器（42 个命名空间 · 83 条命令）
 
-| 站点 | 命令 | 模式 | 说明 |
-|---|---|---|---|
-| `github` | `repo`, `issues`, `issue`, `prs`, `pr`, `notifications` | 公开 API + 登录态 | 仓库概览、Issue/PR 列表与变更统计、已登录通知列表 |
-| `x` | `timeline`, `search`, `profile` | Firefox 登录态 | X / Twitter 首页时间线、关键词检索、指定博主推文 |
-| `reddit` | `hot`, `search`, `post` | 自动（直连 + 登录态兜底） | 热门帖、关键词检索、单帖正文与高赞评论 |
-| `bilibili` | `hot`, `video`, `search` | 公开 API + 登录态 | B站综合热门榜、BV 视频三连详情、登录态关键词检索 |
-| `xiaohongshu` | `feed`, `search` | Firefox 登录态 | 小红书首页发现流、关键词笔记检索（带登录墙/滑块诚实提示） |
-| `zhihu` | `hot`, `search` | Firefox 登录态 | 知乎热榜、综合问答与专栏检索 |
-| `1688` | `search`, `offer` | Firefox 登录态 | 1688 工业品/B2B 供应商货源搜索与单品阶梯价参数读取 |
-| `youtube` | `search` | Firefox 会话 | YouTube 视频检索 |
-| `arxiv` | `search` | 公开 API | arXiv 最新预印本论文检索 |
-| `hackernews` | `top`, `new` | 公开 API | Hacker News 热门与最新帖子 |
-| `v2ex` | `hot`, `latest` | 公开 API | V2EX 热门与最新话题 |
-| `page` | `read`, `links`, `tables`, `meta` | Firefox 会话 | 任意网页正文抽提、链接提取、HTML 表格转 CSV/JSON、SEO/JSON-LD 审计 |
+1. **工业寻源、招投标与企服核验（8 站）**：`1688`（`search`/`offer`）、`qcc` 企查查（`search`/`company`）、`tianyancha` 天眼查（`search`）、`cg95306` 国铁采购平台（`notices`/`detail`）、`cebpub` 全国招投标公告（`search`）、`jd` 京东（`search`）、`taobao` 淘宝/天猫（`search`）、`amazon` 亚马逊跨境（`search`/`product`）。
+2. **出海营销与技术社区矩阵（12 站）**：`producthunt`（`today`/`search`）、`youtube`（`search`/`video`/`transcript` 字幕抽提/`comments`）、`linkedin`（`search`/`company`）、`tiktok`（`search`/`profile`）、`x`（`timeline`/`search`/`profile`）、`reddit`（`hot`/`search`/`post`）、`devto`（`top`/`article`）、`medium`（`tag`/`read`）、`bluesky`（`feed`）、`pinterest`（`search`）、`gsc` Google Search Console（`queries`）、`hackernews`（`top`/`new`）。
+3. **AI 工作台对话导出与中文内容/知识生产力（15 站）**：`chatgpt`（`export`/`conversations`）、`claude`（`export`）、`gemini`（`export`）、`deepseek`（`export`）、`kimi`（`export`）、`weixin` 微信公众号（`read`/`search`）、`douyin` 抖音（`hot`/`search`）、`weibo` 微博（`hot`/`search`）、`feishu` 飞书云文档与妙记逐字稿（`doc`/`minutes`）、`weread` 微信读书（`search`/`shelf`）、`juejin` 稀土掘金（`hot`）、`bilibili`（`hot`/`video`/`search`）、`xiaohongshu`（`feed`/`search`）、`zhihu`（`hot`/`search`）、`v2ex`（`hot`/`latest`）。
+4. **开发者竞品商店情报与通用工具（7 站）**：`amo` Firefox 商店情报（`search`/`info`/`reviews` 差评痛点挖掘）、`cws` Chrome 商店实时指标（`search`/`info`）、`npm`（`search`/`info` 含 30 天真实下载量）、`pypi`（`info`）、`github`（新增 `trending` 飙升榜 + `repo`/`issues`/`issue`/`prs`/`pr`/`notifications`）、`arxiv`（`search`）、`page`（`read`/`links`/`tables`/`meta`）。
 
 ## 快速体验
 

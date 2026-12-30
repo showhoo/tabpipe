@@ -222,4 +222,48 @@ export const GITHUB_ADAPTERS: AdapterSpec[] = [
       });
     },
   }),
+
+  defineAdapter({
+    site: "github",
+    name: "trending",
+    description: "Fetch trending open-source repositories from github.com/trending",
+    domain: "github.com",
+    strategy: "public",
+    browser: false,
+    args: [
+      { name: "lang", type: "string", positional: true, default: "", help: "Optional language slug (e.g., typescript, python, rust)" },
+      { name: "since", type: "string", default: "daily", help: "Time range: daily | weekly | monthly" },
+      { name: "limit", type: "int", default: 15, help: "Maximum repositories" },
+    ],
+    columns: ["rank", "repo", "lang", "stars_total", "stars_period", "description", "url"],
+    run: async (ctx) => {
+      const lang = String(ctx.args.lang ?? "").trim().toLowerCase();
+      const since = encodeURIComponent(String(ctx.args.since ?? "daily"));
+      const limit = Math.min(Math.max(Number(ctx.args.limit ?? 15), 1), 30);
+      const pathPart = lang ? `/trending/${encodeURIComponent(lang)}` : "/trending";
+      const res = await fetch(`https://github.com${pathPart}?since=${since}`, {
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:142.0) Gecko/20100101 Firefox/142.0" },
+      });
+      if (!res.ok) throw new TabPipeError(`GitHub Trending returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
+      const html = await res.text();
+      const articles = [...html.matchAll(/<article class="Box-row">([\s\S]*?)<\/article>/g)];
+      return articles.slice(0, limit).map((m, idx) => {
+        const b = m[1] ?? "";
+        const repoHref = b.match(/<h2[^>]*>[\s\S]*?<a[^>]+href="\/([^"?#]+)"/)?.[1]?.trim() ?? "";
+        const desc = (b.match(/<p class="col-9[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+        const progLang = (b.match(/itemprop="programmingLanguage">([^<]+)</)?.[1] ?? "").trim();
+        const starsTotal = (b.match(/href="\/[^"]+\/stargazers"[^>]*>([\s\S]*?)<\/a>/)?.[1] ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, "").trim();
+        const starsPeriod = (b.match(/([0-9,]+\s+stars\s+(?:today|this week|this month))/i)?.[1] ?? "").trim();
+        return {
+          rank: idx + 1,
+          repo: repoHref,
+          lang: progLang,
+          stars_total: starsTotal,
+          stars_period: starsPeriod,
+          description: desc.slice(0, 140),
+          url: `https://github.com/${repoHref}`,
+        };
+      });
+    },
+  }),
 ];

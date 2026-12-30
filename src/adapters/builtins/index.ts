@@ -1,7 +1,11 @@
 import { defineAdapter, type AdapterSpec } from "../types.js";
+import { AI_AND_KNOWLEDGE_ADAPTERS } from "./ai-workspace.js";
 import { BILIBILI_ADAPTERS } from "./bilibili.js";
-import { COMMERCE_AND_RESEARCH_ADAPTERS } from "./commerce.js";
+import { RESEARCH_ADAPTERS } from "./commerce.js";
 import { GITHUB_ADAPTERS } from "./github.js";
+import { INDUSTRIAL_ADAPTERS } from "./industrial.js";
+import { STORE_INTEL_ADAPTERS } from "./intel.js";
+import { MARKETING_ADAPTERS } from "./marketing.js";
 import { REDDIT_ADAPTERS } from "./reddit.js";
 import { SOCIAL_ADAPTERS } from "./social.js";
 
@@ -256,5 +260,9 @@ export const BUILTIN_ADAPTERS: AdapterSpec[] = [
   ...REDDIT_ADAPTERS,
   ...BILIBILI_ADAPTERS,
   ...SOCIAL_ADAPTERS,
-  ...COMMERCE_AND_RESEARCH_ADAPTERS,
+  ...INDUSTRIAL_ADAPTERS,
+  ...MARKETING_ADAPTERS,
+  ...AI_AND_KNOWLEDGE_ADAPTERS,
+  ...STORE_INTEL_ADAPTERS,
+  ...RESEARCH_ADAPTERS,
 ];

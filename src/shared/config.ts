@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { DomainPolicy } from "./protocol.js";
 
-export const TABPIPE_VERSION = "0.1.0";
+export const TABPIPE_VERSION = "0.2.0";
 export const DEFAULT_DAEMON_HOST = "127.0.0.1";
 export const DEFAULT_DAEMON_PORT = 19480;
 

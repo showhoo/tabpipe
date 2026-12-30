@@ -8,7 +8,7 @@
  * - Enforces HTTP(S)-only URL validation, user Pause/Kill switch, and per-tab lease isolation.
  */
 
-const EXTENSION_VERSION = "0.1.0";
+const EXTENSION_VERSION = "0.2.0";
 const DEFAULT_PORT = 19480;
 const KEEPALIVE_ALARM = "tabpipe-keepalive";
 const CAPABILITIES = [

@@ -1,6 +1,6 @@
 {
   "name": "tabpipe",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "TabPipe (页流) — Pipe any logged-in Firefox tab into your terminal, scripts, and AI agents with a dual-engine (zero-restart extension + WebDriver BiDi) bridge.",
   "license": "MIT",
   "author": "showhoo <hello@isot.si>",

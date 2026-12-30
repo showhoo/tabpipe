@@ -9,22 +9,65 @@ TabPipe is a clean-room, Firefox-first browser automation CLI, local loopback da
 | **Engine 1 (Default)** | Firefox MV3 Event Page + Authenticated Loopback WS (`127.0.0.1`) | **Zero restart** | Tabs, tab groups (FF 139+), navigation, `@e1/@e2` DOM snapshots, synthetic click/fill, authenticated same-origin `fetch`, cookies, viewport screenshots, static `page read/links/tables/meta` |
 | **Engine 2 (Auto-Upgrade)** | Firefox WebDriver BiDi (`--remote-debugging-port 9223`) | Optional opt-in | True `isTrusted=true` mouse/keyboard input (`--trusted`), native file uploads (`upload`), full-page document screenshots (`--full-page`), unrestricted JS `eval` |
 
-## Built-in Site Adapters (12 Namespaces · 28 Commands)
+## Built-in Site Adapters (42 Namespaces · 83 Commands)
 
+### 1. Industrial Sourcing, Tenders & Enterprise Credit
 | Namespace | Commands | Mode | Description |
 |---|---|---|---|
-| `github` | `repo`, `issues`, `issue`, `prs`, `pr`, `notifications` | Public + Firefox Session | Repo metadata, issue/PR lists & diff stats, logged-in notifications |
-| `x` | `timeline`, `search`, `profile` | Firefox Session | Logged-in X / Twitter home timeline, search, and handle posts |
-| `reddit` | `hot`, `search`, `post` | Auto (HTTP + Session) | Subreddit hot feeds, keyword search, and post + top comments |
-| `bilibili` | `hot`, `video`, `search` | Public + Firefox Session | Bilibili popular ranking, BV video engagement stats, logged-in search |
-| `xiaohongshu` | `feed`, `search` | Firefox Session | Xiaohongshu (RedNote) explore feed and keyword note discovery |
-| `zhihu` | `hot`, `search` | Firefox Session | Zhihu Hot List and authenticated Q&A / column search |
-| `1688` | `search`, `offer` | Firefox Session | 1688 B2B industrial supplier search and product offer details |
-| `youtube` | `search` | Firefox Session | YouTube video search via live browser DOM |
-| `arxiv` | `search` | Public API | Latest arXiv preprints via official Atom feed |
+| `1688` | `search`, `offer` | Firefox Session | 1688 B2B industrial supplier search and tiered offer specs |
+| `qcc` | `search`, `company` | Firefox Session | QCC (企查查) enterprise credit, USCC & insured headcount lookup |
+| `tianyancha` | `search` | Firefox Session | Tianyancha (天眼查) enterprise registry search |
+| `cg95306` | `notices`, `detail` | Firefox Session | China Railway procurement & tender bulletins (`cg.95306.cn`) |
+| `cebpub` | `search` | Firefox Session | National public tender & bidding bulletin search |
+| `jd` | `search` | Firefox Session | JD.com industrial & retail live price comparison |
+| `taobao` | `search` | Firefox Session | Taobao / Tmall product and shop search |
+| `amazon` | `search`, `product` | Firefox Session | Amazon marketplace ASIN, price, rating, reviews & 5-bullet specs |
+
+### 2. Overseas Marketing & Tech Communities
+| Namespace | Commands | Mode | Description |
+|---|---|---|---|
+| `producthunt` | `today`, `search` | Public + Session | Product Hunt daily featured launches & product discovery |
+| `youtube` | `search`, `video`, `transcript`, `comments` | Firefox Session | Video metadata, timestamped caption extraction (`transcript`), top comments |
+| `linkedin` | `search`, `company` | Firefox Session | B2B content search & company profile overview |
+| `tiktok` | `search`, `profile` | Firefox Session | TikTok video search & creator engagement stats |
+| `x` | `timeline`, `search`, `profile` | Firefox Session | X / Twitter home timeline, search, and handle posts |
+| `reddit` | `hot`, `search`, `post` | Auto (HTTP + Session) | Subreddit hot feeds, search, and post + top comments |
+| `devto` | `top`, `article` | Public API | dev.to top engineering articles and full Markdown reader |
+| `medium` | `tag`, `read` | Public RSS + Session | Medium topic feeds and logged-in full-article reader |
+| `bluesky` | `feed` | Public AT API | Bluesky public author feed and engagement metrics |
+| `pinterest` | `search` | Firefox Session | Pinterest visual pin & outbound link search |
+| `gsc` | `queries` | Firefox Session | Google Search Console top search queries table |
 | `hackernews` | `top`, `new` | Public API | Hacker News top and newest stories |
+
+### 3. AI Workspaces (Chat Exporters) & Chinese Content / Knowledge
+| Namespace | Commands | Mode | Description |
+|---|---|---|---|
+| `chatgpt` | `export`, `conversations` | Firefox Session | Multi-turn ChatGPT conversation exporter (active tab or URL) |
+| `claude` | `export` | Firefox Session | Multi-turn Claude.ai conversation exporter |
+| `gemini` | `export` | Firefox Session | Multi-turn Google Gemini conversation exporter |
+| `deepseek` | `export` | Firefox Session | DeepSeek conversation & reasoning exporter |
+| `kimi` | `export` | Firefox Session | Kimi chat conversation exporter |
+| `weixin` | `read`, `search` | Firefox Session | WeChat Official Account (`mp.weixin.qq.com`) clean article reader & Sogou search |
+| `douyin` | `hot`, `search` | Firefox Session | Douyin real-time hot board and video search |
+| `weibo` | `hot`, `search` | Public + Session | Weibo real-time Hot Search ranking and post search |
+| `feishu` | `doc`, `minutes` | Firefox Session | Feishu / Lark Docs reader & speaker-timestamped Minutes transcript exporter |
+| `weread` | `search`, `shelf` | Public + Session | WeRead book search and personal bookshelf reader |
+| `juejin` | `hot` | Public API | Juejin popular Chinese developer articles |
+| `bilibili` | `hot`, `video`, `search` | Public + Session | Bilibili popular ranking, BV stats, and logged-in video search |
+| `xiaohongshu` | `feed`, `search` | Firefox Session | Xiaohongshu (RedNote) explore feed and keyword search |
+| `zhihu` | `hot`, `search` | Firefox Session | Zhihu Hot List and authenticated Q&A search |
 | `v2ex` | `hot`, `latest` | Public API | V2EX hot and latest developer topics |
-| `page` | `read`, `links`, `tables`, `meta` | Firefox Session | Clean article reader, link harvester, HTML table -> CSV/JSON, SEO/JSON-LD audit |
+
+### 4. Developer Competitor & Store Intelligence + Universal Utilities
+| Namespace | Commands | Mode | Description |
+|---|---|---|---|
+| `amo` | `search`, `info`, `reviews` | Public API | Mozilla Firefox Add-ons live daily users, ratings, Android parity & user reviews |
+| `cws` | `search`, `info` | Public HTTP | Chrome Web Store live ratings, review counts, user scale & update dates |
+| `npm` | `search`, `info` | Public API | npm package search, dependencies & 30-day download counts |
+| `pypi` | `info` | Public API | Python PyPI package metadata, license & Python version constraints |
+| `github` | `trending`, `repo`, `issues`, `issue`, `prs`, `pr`, `notifications` | Public + Session | GitHub Trending repos, repo/issue/PR inspection & logged-in notifications |
+| `arxiv` | `search` | Public API | Latest arXiv preprints via official Atom feed |
+| `page` | `read`, `links`, `tables`, `meta` | Firefox Session | Universal article reader, link harvester, HTML table -> CSV/JSON, SEO/JSON-LD audit |
 
 ## Quick Start
 

@@ -1,0 +1,10 @@
+{
+  "extensionName": {
+    "message": "页流 TabPipe — 浏览器命令行桥接",
+    "description": "Extension display name in Simplified Chinese"
+  },
+  "extensionDescription": {
+    "message": "将已登录的 Firefox 标签页安全接入本地 TabPipe CLI 与 AI 代理，免重启即可读写页面数据，支持标签页租约隔离与域名策略管控。",
+    "description": "Extension description in Simplified Chinese"
+  }
+}

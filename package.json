@@ -1,0 +1,62 @@
+{
+  "name": "tabpipe",
+  "version": "0.1.0",
+  "description": "TabPipe (页流) — Pipe any logged-in Firefox tab into your terminal, scripts, and AI agents with a dual-engine (zero-restart extension + WebDriver BiDi) bridge.",
+  "license": "MIT",
+  "author": "showhoo <hello@isot.si>",
+  "homepage": "https://isot.si/tabpipe/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/showhoo/tabpipe.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "tabpipe": "./dist/cli/main.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./compat/opencli": {
+      "types": "./dist/adapters/compat-opencli.d.ts",
+      "import": "./dist/adapters/compat-opencli.js"
+    }
+  },
+  "files": [
+    "dist",
+    "extension",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "tabpipe",
+    "firefox",
+    "browser-cli",
+    "webextensions",
+    "webdriver-bidi",
+    "ai-agent",
+    "mcp",
+    "automation"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test dist-tests/tests/*.test.js",
+    "ext:build": "node scripts/build-extension.mjs",
+    "check": "npm run typecheck && npm run build && npm run test && npm run ext:build"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "yaml": "^2.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.13",
+    "typescript": "^5.7.2"
+  }
+}

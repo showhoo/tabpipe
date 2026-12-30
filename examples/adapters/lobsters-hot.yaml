@@ -1,0 +1,28 @@
+site: lobsters
+name: hot
+access: read
+description: Fetch Lobste.rs hottest stories (example declarative YAML adapter)
+domain: lobste.rs
+strategy: public
+browser: false
+args:
+  - name: limit
+    type: int
+    default: 10
+    help: Number of stories to return
+columns:
+  - rank
+  - title
+  - score
+  - comments
+  - url
+pipeline:
+  - fetch:
+      url: "https://lobste.rs/hottest.json"
+  - map:
+      rank: "${{ index + 1 }}"
+      title: "${{ item.title }}"
+      score: "${{ item.score }}"
+      comments: "${{ item.comment_count }}"
+      url: "${{ item.url || item.short_id_url }}"
+  - limit: "${{ args.limit }}"

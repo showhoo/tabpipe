@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-tests/
+dist-extension/
+*.xpi
+*.tgz
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db

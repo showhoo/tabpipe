@@ -1,0 +1,446 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import { BUILTIN_ADAPTERS } from "../adapters/builtins/index.js";
+import { AdapterRegistry } from "../adapters/registry.js";
+import { TabPipeClient } from "../daemon/client.js";
+import { TabPipeDaemon } from "../daemon/server.js";
+import { discoverFirefoxBidiEndpoint } from "../engines/bidi-discovery.js";
+import { runMcpStdioServer } from "../mcp/server.js";
+import {
+  getOrCreateAuthToken,
+  loadDomainPolicy,
+  resolveConfig,
+  saveDomainPolicy,
+  TABPIPE_VERSION,
+} from "../shared/config.js";
+import { toTabPipeError, ValidationError } from "../shared/errors.js";
+import { formatOutput, isOutputFormat, type OutputFormat } from "../shared/format.js";
+import type { EnginePreference } from "../shared/protocol.js";
+
+interface ParsedArgv {
+  positionals: string[];
+  flags: Record<string, string | boolean>;
+}
+
+function parseArgv(argv: string[]): ParsedArgv {
+  const positionals: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const cur = argv[i]!;
+    if (cur === "--") {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (cur.startsWith("--")) {
+      const eq = cur.indexOf("=");
+      if (eq !== -1) {
+        flags[cur.slice(2, eq)] = cur.slice(eq + 1);
+      } else {
+        const key = cur.slice(2);
+        const next = argv[i + 1];
+        if (next !== undefined && !next.startsWith("-")) {
+          flags[key] = next;
+          i++;
+        } else {
+          flags[key] = true;
+        }
+      }
+    } else if (cur.startsWith("-") && cur.length === 2) {
+      const short = cur.slice(1);
+      const map: Record<string, string> = { f: "format", e: "engine", n: "limit", h: "help", v: "version", o: "out" };
+      const key = map[short] ?? short;
+      const next = argv[i + 1];
+      if (key !== "help" && key !== "version" && next !== undefined && !next.startsWith("-")) {
+        flags[key] = next;
+        i++;
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      positionals.push(cur);
+    }
+  }
+  return { positionals, flags };
+}
+
+function printHelp(): void {
+  process.stdout.write(`TabPipe (页流) v${TABPIPE_VERSION} — Pipe logged-in Firefox tabs into your CLI & AI agents
+
+Usage:
+  tabpipe <site> <command> [args] [--format table|json|ndjson|yaml|csv|md] [--engine auto|extension|bidi]
+  tabpipe browser <action> [args]
+  tabpipe adapters <list|info|run> [...]
+  tabpipe daemon <start|stop|status|token>
+  tabpipe pair
+  tabpipe policy <show|allow|block|mode> [...]
+  tabpipe doctor
+  tabpipe mcp
+
+Browser Actions (Dual-Engine Adaptive):
+  tabpipe browser tabs                         List open tabs (Engine 1 default)
+  tabpipe browser open <url>                   Open a new tab
+  tabpipe browser navigate <url> [--tab-id N]  Navigate active or specified tab
+  tabpipe browser snapshot [--tab-id N]        Extract interactive @e1/@e2 ref tree
+  tabpipe browser click <ref|sel> [--trusted]  Click (--trusted auto-upgrades to BiDi)
+  tabpipe browser fill <ref|sel> <val>         Fill input (--trusted for BiDi keystrokes)
+  tabpipe browser eval <js> [--world MAIN]     Evaluate JS in logged-in page context
+  tabpipe browser fetch <url>                  Authenticated fetch inside page origin
+  tabpipe browser cookies <url>                Read cookies for URL
+  tabpipe browser screenshot [--full-page]     Capture viewport (Ext) or full page (BiDi)
+  tabpipe browser upload <sel> <file...>       Native file upload (auto-upgrades to BiDi)
+
+Built-in Adapters:
+  tabpipe hackernews top --limit 10            Hacker News top stories (public)
+  tabpipe v2ex hot --limit 10                  V2EX hot topics (public)
+  tabpipe github repo showhoo/tabpipe          GitHub repo summary (public)
+  tabpipe github notifications                 Logged-in GitHub notifications (Firefox)
+  tabpipe page read|links|tables|meta [url]    Extract content, tables or SEO metadata
+
+Homepage: https://isot.si/tabpipe/
+`);
+}
+
+function resolveFormat(flags: Record<string, string | boolean>): OutputFormat {
+  if (flags.json === true) return "json";
+  const raw = typeof flags.format === "string" ? flags.format.toLowerCase() : "table";
+  if (!isOutputFormat(raw)) {
+    throw new ValidationError(`Unsupported --format "${raw}". Expected: table, json, ndjson, yaml, csv, md.`);
+  }
+  return raw;
+}
+
+function resolveEngine(flags: Record<string, string | boolean>): EnginePreference {
+  const raw = typeof flags.engine === "string" ? flags.engine.toLowerCase() : "auto";
+  if (raw === "auto" || raw === "extension" || raw === "bidi") return raw;
+  throw new ValidationError(`Unsupported --engine "${raw}". Expected: auto, extension, bidi.`);
+}
+
+async function runCli(argv: string[]): Promise<void> {
+  const { positionals, flags } = parseArgv(argv);
+  if (flags.version === true) {
+    process.stdout.write(`tabpipe ${TABPIPE_VERSION}\n`);
+    return;
+  }
+  if (positionals.length === 0 || flags.help === true) {
+    printHelp();
+    return;
+  }
+
+  const format = resolveFormat(flags);
+  const enginePref = resolveEngine(flags);
+  const cfg = resolveConfig();
+  const client = new TabPipeClient(cfg);
+  const cmd = positionals[0]!;
+
+  if (cmd === "mcp") {
+    await runMcpStdioServer();
+    return;
+  }
+
+  if (cmd === "pair") {
+    const pairUrl = await client.createPairUrl();
+    process.stdout.write(`Open this one-time pairing URL in Firefox (valid for 2 minutes):\n  ${pairUrl}\n`);
+    return;
+  }
+
+  if (cmd === "doctor") {
+    const running = await client.isRunning();
+    const status = running ? await client.status() : null;
+    const bidi = await discoverFirefoxBidiEndpoint();
+    const policy = loadDomainPolicy(cfg);
+    const token = getOrCreateAuthToken(cfg);
+    const report = {
+      version: TABPIPE_VERSION,
+      node: process.version,
+      homeDir: cfg.homeDir,
+      daemon: {
+        running,
+        url: `http://${cfg.daemonHost}:${cfg.daemonPort}`,
+        pid: status?.pid ?? null,
+      },
+      engine1_extension: {
+        connected: status?.engines.extension.connected ?? false,
+        paused: status?.engines.extension.paused ?? false,
+        browser: status?.engines.extension.browserName ?? null,
+        hint: status?.engines.extension.connected
+          ? "Ready (zero-restart mode)"
+          : "Load extension/ in Firefox (about:debugging or AMO), paste token from `tabpipe daemon token`, and click Connect.",
+      },
+      engine2_bidi: {
+        discovered: Boolean(bidi.endpoint),
+        endpoint: bidi.endpoint,
+        source: bidi.source,
+        connected: status?.engines.bidi.available ?? false,
+        hint: bidi.endpoint
+          ? "Ready (WebDriver BiDi enhanced mode)"
+          : "Optional: start Firefox with `--remote-debugging-port 9223` to unlock trusted input, uploads & full-page screenshots.",
+      },
+      security: {
+        tokenConfigured: token.length >= 32,
+        policyMode: policy.mode,
+        blockedDomains: policy.block.length,
+        allowedDomains: policy.allow.length,
+      },
+    };
+    process.stdout.write(`${formatOutput(report, format === "table" ? "yaml" : format)}\n`);
+    return;
+  }
+
+  if (cmd === "daemon") {
+    const sub = positionals[1] ?? "status";
+    if (sub === "token") {
+      process.stdout.write(`${getOrCreateAuthToken(cfg)}\n`);
+      return;
+    }
+    if (sub === "start") {
+      if (flags.foreground === true) {
+        const daemon = new TabPipeDaemon({ config: cfg });
+        const started = await daemon.start();
+        process.stdout.write(`TabPipe daemon listening on http://${started.host}:${started.port}\n`);
+        process.stdout.write(`Extension WS: ws://${started.host}:${started.port}/ws/extension\n`);
+        await new Promise(() => {}); // Keep alive in foreground
+      } else {
+        const st = await client.ensureDaemon();
+        process.stdout.write(`${formatOutput(st, format === "table" ? "yaml" : format)}\n`);
+      }
+      return;
+    }
+    if (sub === "stop") {
+      if (await client.isRunning()) {
+        await client.shutdown();
+        process.stdout.write("TabPipe daemon stopped.\n");
+      } else {
+        process.stdout.write("TabPipe daemon is not running.\n");
+      }
+      return;
+    }
+    if (sub === "status") {
+      const st = await client.status();
+      process.stdout.write(`${formatOutput(st, format === "table" ? "yaml" : format)}\n`);
+      return;
+    }
+    throw new ValidationError(`Unknown daemon subcommand "${sub}". Use: start, stop, status, token.`);
+  }
+
+  if (cmd === "policy") {
+    const sub = positionals[1] ?? "show";
+    const policy = loadDomainPolicy(cfg);
+    if (sub === "show") {
+      process.stdout.write(`${formatOutput(policy, format === "table" ? "yaml" : format)}\n`);
+      return;
+    }
+    if (sub === "allow" && positionals[2]) {
+      const d = positionals[2].toLowerCase();
+      if (!policy.allow.includes(d)) policy.allow.push(d);
+      policy.block = policy.block.filter((x) => x !== d);
+      saveDomainPolicy(cfg, policy);
+      process.stdout.write(`Allowed domain: ${d}\n`);
+      return;
+    }
+    if (sub === "block" && positionals[2]) {
+      const d = positionals[2].toLowerCase();
+      if (!policy.block.includes(d)) policy.block.push(d);
+      saveDomainPolicy(cfg, policy);
+      process.stdout.write(`Blocked domain: ${d}\n`);
+      return;
+    }
+    if (sub === "mode" && (positionals[2] === "allowlist_only" || positionals[2] === "allow_all_except_blocked")) {
+      policy.mode = positionals[2];
+      saveDomainPolicy(cfg, policy);
+      process.stdout.write(`Policy mode updated to: ${policy.mode}\n`);
+      return;
+    }
+    throw new ValidationError("Usage: tabpipe policy <show|allow <domain>|block <domain>|mode <allowlist_only|allow_all_except_blocked>>");
+  }
+
+  if (cmd === "browser") {
+    const action = positionals[1];
+    if (!action) throw new ValidationError("Missing browser action. Run `tabpipe --help`.");
+    const tabId = flags["tab-id"] !== undefined ? String(flags["tab-id"]) : undefined;
+
+    if (action === "tabs") {
+      const res = await client.browser("tabs", {}, enginePref);
+      process.stdout.write(`${formatOutput(res.data, format, ["id", "active", "engine", "title", "url"])}\n`);
+      return;
+    }
+    if (action === "open") {
+      const url = positionals[2];
+      if (!url) throw new ValidationError("Usage: tabpipe browser open <url>");
+      const res = await client.browser("open", { url, active: flags.active === true }, enginePref);
+      process.stdout.write(`${formatOutput(res.data, format)}\n`);
+      return;
+    }
+    if (action === "close") {
+      const res = await client.browser("close", { tabId: positionals[2] ?? tabId }, enginePref);
+      process.stdout.write(`${formatOutput(res.data, format)}\n`);
+      return;
+    }
+    if (action === "navigate") {
+      const url = positionals[2];
+      if (!url) throw new ValidationError("Usage: tabpipe browser navigate <url> [--tab-id N]");
+      const res = await client.browser("navigate", { tabId, url }, enginePref);
+      process.stdout.write(`${formatOutput(res.data, format)}\n`);
+      return;
+    }
+    if (action === "snapshot") {
+      const res = await client.browser<{ url: string; title: string; engine: string; nodes: unknown[] }>(
+        "snapshot",
+        { tabId, maxNodes: flags.limit ? Number(flags.limit) : undefined },
+        enginePref,
+      );
+      if (format === "table") {
+        process.stdout.write(`# ${res.data.title} (${res.data.url}) [engine: ${res.data.engine}]\n`);
+        process.stdout.write(`${formatOutput(res.data.nodes, "table", ["ref", "role", "name", "href"])}\n`);
+      } else {
+        process.stdout.write(`${formatOutput(res.data, format)}\n`);
+      }
+      return;
+    }
+    if (action === "click") {
+      const target = positionals[2];
+      if (!target) throw new ValidationError("Usage: tabpipe browser click <@ref|selector> [--trusted]");
+      const res = await client.browser("click", { tabId, target, trusted: flags.trusted === true }, enginePref);
+      process.stdout.write(`${formatOutput(res, format === "table" ? "yaml" : format)}\n`);
+      return;
+    }
+    if (action === "fill") {
+      const target = positionals[2];
+      const value = positionals[3];
+      if (!target || value === undefined) throw new ValidationError("Usage: tabpipe browser fill <@ref|selector> <value> [--trusted]");
+      const res = await client.browser("fill", { tabId, target, value, trusted: flags.trusted === true, submit: flags.submit === true }, enginePref);
+      process.stdout.write(`${formatOutput(res, format === "table" ? "yaml" : format)}\n`);
+      return;
+    }
+    if (action === "eval") {
+      const expression = positionals.slice(2).join(" ");
+      if (!expression) throw new ValidationError("Usage: tabpipe browser eval <js-expression>");
+      const res = await client.browser("eval", { tabId, expression, world: flags.world === "ISOLATED" ? "ISOLATED" : "MAIN" }, enginePref);
+      process.stdout.write(`${formatOutput(res.data, format === "table" ? "json" : format)}\n`);
+      return;
+    }
+    if (action === "fetch") {
+      const url = positionals[2];
+      if (!url) throw new ValidationError("Usage: tabpipe browser fetch <url>");
+      const res = await client.browser("fetch", { tabId, url, method: typeof flags.method === "string" ? flags.method : "GET" }, enginePref);
+      process.stdout.write(`${formatOutput(res.data, format === "table" ? "json" : format)}\n`);
+      return;
+    }
+    if (action === "cookies") {
+      const url = positionals[2];
+      if (!url) throw new ValidationError("Usage: tabpipe browser cookies <url>");
+      const res = await client.browser("cookies", { url }, enginePref);
+      process.stdout.write(`${formatOutput(res.data, format, ["name", "domain", "path", "secure", "httpOnly"])}\n`);
+      return;
+    }
+    if (action === "screenshot") {
+      const res = await client.browser<{ format: string; base64: string; fullPage: boolean; engine: string }>(
+        "screenshot",
+        { tabId, fullPage: flags["full-page"] === true || flags.fullPage === true },
+        enginePref,
+      );
+      if (typeof flags.out === "string") {
+        const outPath = path.resolve(flags.out);
+        fs.writeFileSync(outPath, Buffer.from(res.data.base64, "base64"));
+        process.stdout.write(`Saved screenshot (${res.data.engine}, fullPage=${res.data.fullPage}) -> ${outPath}\n`);
+      } else {
+        process.stdout.write(`${formatOutput({ engine: res.data.engine, fullPage: res.data.fullPage, format: res.data.format, bytes: Buffer.from(res.data.base64, "base64").length }, format)}\n`);
+      }
+      return;
+    }
+    if (action === "upload") {
+      const selector = positionals[2];
+      const files = positionals.slice(3).map((f) => path.resolve(f));
+      if (!selector || files.length === 0) throw new ValidationError("Usage: tabpipe browser upload <selector> <file1> [file2...]");
+      const res = await client.browser("upload", { tabId, selector, files }, enginePref);
+      process.stdout.write(`${formatOutput(res, format === "table" ? "yaml" : format)}\n`);
+      return;
+    }
+    throw new ValidationError(`Unknown browser action "${action}".`);
+  }
+
+  // Load adapter registry (built-ins + ~/.tabpipe/adapters + optional --adapter-dir)
+  const registry = new AdapterRegistry();
+  registry.registerMany(BUILTIN_ADAPTERS);
+  await registry.loadDirectory(cfg.adaptersDir);
+  if (typeof flags["adapter-dir"] === "string") {
+    await registry.loadDirectory(path.resolve(flags["adapter-dir"]));
+  }
+
+  if (cmd === "adapters") {
+    const sub = positionals[1] ?? "list";
+    if (sub === "list") {
+      const rows = registry.list().map((a) => ({
+        site: a.site,
+        command: a.name,
+        access: a.access ?? "read",
+        strategy: a.strategy ?? "auto",
+        description: a.description,
+      }));
+      process.stdout.write(`${formatOutput(rows, format, ["site", "command", "access", "strategy", "description"])}\n`);
+      return;
+    }
+    if (sub === "info") {
+      const site = positionals[2];
+      const name = positionals[3];
+      if (!site || !name) throw new ValidationError("Usage: tabpipe adapters info <site> <command>");
+      const spec = registry.get(site, name);
+      if (!spec) throw new ValidationError(`Adapter "${site} ${name}" not found.`);
+      process.stdout.write(`${formatOutput(spec, format === "table" ? "yaml" : format)}\n`);
+      return;
+    }
+    if (sub === "run") {
+      const file = positionals[2];
+      if (!file) throw new ValidationError("Usage: tabpipe adapters run <adapter.yaml|adapter.js> [--flags...]");
+      const resolved = path.resolve(file);
+      let loaded;
+      if (resolved.endsWith(".yaml") || resolved.endsWith(".yml")) {
+        loaded = await registry.loadYamlFile(resolved);
+      } else {
+        const list = await registry.loadJsFile(resolved);
+        loaded = list[0];
+      }
+      if (!loaded) throw new ValidationError(`No adapter exported from "${file}".`);
+      const { spec, data } = await registry.execute(loaded.site, loaded.name, flags, client, enginePref);
+      process.stdout.write(`${formatOutput(data, format, spec.columns)}\n`);
+      return;
+    }
+    throw new ValidationError(`Unknown adapters subcommand "${sub}". Use: list, info, run.`);
+  }
+
+  // Otherwise: `tabpipe <site> <command> [positionalArgs...] [--flags...]`
+  const site = cmd;
+  const command = positionals[1];
+  if (!command) {
+    const matches = registry.list().filter((a) => a.site.toLowerCase() === site.toLowerCase());
+    if (matches.length > 0) {
+      process.stdout.write(`${formatOutput(matches.map((m) => ({ command: m.name, strategy: m.strategy, description: m.description })), format)}\n`);
+      return;
+    }
+    throw new ValidationError(`Missing command for site "${site}". Run \`tabpipe adapters list\`.`);
+  }
+
+  const spec = registry.get(site, command);
+  const rawArgs: Record<string, unknown> = { ...flags };
+  if (spec?.args) {
+    const posSpecs = spec.args.filter((a) => a.positional);
+    const extraPos = positionals.slice(2);
+    posSpecs.forEach((p, idx) => {
+      if (extraPos[idx] !== undefined && rawArgs[p.name] === undefined) {
+        rawArgs[p.name] = extraPos[idx];
+      }
+    });
+  }
+
+  const { spec: ranSpec, data } = await registry.execute(site, command, rawArgs, client, enginePref);
+  process.stdout.write(`${formatOutput(data, format, ranSpec.columns)}\n`);
+}
+
+runCli(process.argv.slice(2)).catch((err) => {
+  const tp = toTabPipeError(err);
+  process.stderr.write(`Error [${tp.code}]: ${tp.message}\n`);
+  if (tp.hint) {
+    process.stderr.write(`Hint: ${tp.hint}\n`);
+  }
+  process.exit(1);
+});

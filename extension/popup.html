@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TabPipe</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="panel">
+    <header class="header">
+      <div class="brand">
+        <img src="icons/icon-32.png" alt="TabPipe" class="logo" />
+        <div>
+          <h1>TabPipe <span class="zh">页流</span></h1>
+          <p class="sub" id="subtitle">Browser CLI Bridge · Engine 1</p>
+        </div>
+      </div>
+      <span class="badge" id="statusBadge">OFFLINE</span>
+    </header>
+
+    <section class="card stats">
+      <div class="stat">
+        <span class="label" id="lblEngine">Mode</span>
+        <span class="val" id="valEngine">Zero-Restart</span>
+      </div>
+      <div class="stat">
+        <span class="label" id="lblLeases">Leased Tabs</span>
+        <span class="val mono" id="valLeases">0</span>
+      </div>
+    </section>
+
+    <section class="card form">
+      <label class="field">
+        <span id="lblPort">Local Daemon Port (127.0.0.1)</span>
+        <input id="portInput" type="number" min="1024" max="65535" value="19480" />
+      </label>
+      <label class="field">
+        <span id="lblToken">Pairing Token (<code>tabpipe daemon token</code>)</span>
+        <input id="tokenInput" type="password" autocomplete="off" placeholder="Paste 48-char hex token..." />
+      </label>
+      <div class="actions">
+        <button id="connectBtn" class="btn primary">Connect</button>
+        <button id="pauseBtn" class="btn secondary">Pause</button>
+      </div>
+      <p class="error" id="errorText" hidden></p>
+    </section>
+
+    <footer class="footer">
+      <a href="https://isot.si/tabpipe/" target="_blank" rel="noreferrer">isot.si/tabpipe</a>
+      <button id="langBtn" class="link-btn" type="button">中文</button>
+    </footer>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="TabPipe (06)">
+  <defs>
+    <clipPath id="sq-06">
+      <path d="M498.00,256.00 L497.88,323.10 L497.50,346.07 L496.88,362.94 L496.01,376.72 L494.89,388.54 L493.51,398.97 L491.88,408.32 L489.98,416.81 L487.83,424.57 L485.40,431.72 L482.70,438.33 L479.72,444.45 L476.45,450.13 L472.89,455.39 L469.01,460.28 L464.82,464.82 L460.28,469.01 L455.39,472.89 L450.13,476.45 L444.45,479.72 L438.33,482.70 L431.72,485.40 L424.57,487.83 L416.81,489.98 L408.32,491.88 L398.97,493.51 L388.54,494.89 L376.72,496.01 L362.94,496.88 L346.07,497.50 L323.10,497.88 L256.00,498.00 L188.90,497.88 L165.93,497.50 L149.06,496.88 L135.28,496.01 L123.46,494.89 L113.03,493.51 L103.68,491.88 L95.19,489.98 L87.43,487.83 L80.28,485.40 L73.67,482.70 L67.55,479.72 L61.87,476.45 L56.61,472.89 L51.72,469.01 L47.18,464.82 L42.99,460.28 L39.11,455.39 L35.55,450.13 L32.28,444.45 L29.30,438.33 L26.60,431.72 L24.17,424.57 L22.02,416.81 L20.12,408.32 L18.49,398.97 L17.11,388.54 L15.99,376.72 L15.12,362.94 L14.50,346.07 L14.12,323.10 L14.00,256.00 L14.12,188.90 L14.50,165.93 L15.12,149.06 L15.99,135.28 L17.11,123.46 L18.49,113.03 L20.12,103.68 L22.02,95.19 L24.17,87.43 L26.60,80.28 L29.30,73.67 L32.28,67.55 L35.55,61.87 L39.11,56.61 L42.99,51.72 L47.18,47.18 L51.72,42.99 L56.61,39.11 L61.87,35.55 L67.55,32.28 L73.67,29.30 L80.28,26.60 L87.43,24.17 L95.19,22.02 L103.68,20.12 L113.03,18.49 L123.46,17.11 L135.28,15.99 L149.06,15.12 L165.93,14.50 L188.90,14.12 L256.00,14.00 L323.10,14.12 L346.07,14.50 L362.94,15.12 L376.72,15.99 L388.54,17.11 L398.97,18.49 L408.32,20.12 L416.81,22.02 L424.57,24.17 L431.72,26.60 L438.33,29.30 L444.45,32.28 L450.13,35.55 L455.39,39.11 L460.28,42.99 L464.82,47.18 L469.01,51.72 L472.89,56.61 L476.45,61.87 L479.72,67.55 L482.70,73.67 L485.40,80.28 L487.83,87.43 L489.98,95.19 L491.88,103.68 L493.51,113.03 L494.89,123.46 L496.01,135.28 L496.88,149.06 L497.50,165.93 L497.88,188.90 Z"/>
+    </clipPath>
+    <linearGradient id="bg-06" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E2E8F2"/>
+    </linearGradient>
+    <radialGradient id="tg-06" cx="50%" cy="4%" r="72%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bglow-06" cx="50%" cy="96%" r="66%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim-06" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="48%" stop-color="#94A3B8" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#64748B" stop-opacity="0.42"/>
+    </linearGradient>
+    <filter id="sh-06" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="15" result="b"/>
+      <feOffset in="b" dx="0" dy="15" result="o"/>
+      <feColorMatrix in="o" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.48 0" result="s"/>
+      <feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="sh-sm-06" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="8" result="b"/>
+      <feOffset in="b" dx="0" dy="8" result="o"/>
+      <feColorMatrix in="o" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.34 0" result="s"/>
+      <feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    
+        <linearGradient id="w6-bg" x1="0" y1="0" x2="0.3" y2="1">
+          <stop offset="0%" stop-color="#1E293B"/>
+          <stop offset="100%" stop-color="#090E1A"/>
+        </linearGradient>
+        <linearGradient id="w6-bar" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#38BDF8"/>
+          <stop offset="52%" stop-color="#6366F1"/>
+          <stop offset="100%" stop-color="#EC4899"/>
+        </linearGradient>
+        <clipPath id="w6-clip"><rect x="100" y="100" width="312" height="312" rx="70"/></clipPath>
+        <filter id="w6-sh" x="-30%" y="-30%" width="165%" height="165%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="18" result="b"/>
+      <feOffset in="b" dx="0" dy="20" result="o"/>
+      <feColorMatrix in="o" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.3 0" result="s"/>
+      <feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+      
+  </defs>
+  <g clip-path="url(#sq-06)">
+    <rect width="512" height="512" fill="url(#bg-06)"/>
+    <rect width="512" height="512" fill="url(#tg-06)"/>
+    <rect width="512" height="512" fill="url(#bglow-06)"/>
+    
+        <g filter="url(#w6-sh)">
+          <g clip-path="url(#w6-clip)">
+            <rect x="100" y="100" width="312" height="312" fill="url(#w6-bg)"/>
+            <rect x="100" y="100" width="312" height="66" fill="url(#w6-bar)"/>
+            <rect x="132" y="122" width="106" height="24" rx="12" fill="#FFFFFF" opacity="0.94"/>
+            <circle cx="264" cy="134" r="7" fill="#FFFFFF" opacity="0.48"/>
+            <circle cx="288" cy="134" r="7" fill="#FFFFFF" opacity="0.32"/>
+            <path d="M 174,242 L 232,286 L 174,330" fill="none" stroke="#38BDF8" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+            <line x1="262" y1="330" x2="336" y2="330" stroke="#D7FB3D" stroke-width="28" stroke-linecap="round"/>
+          </g>
+          <rect x="101" y="101" width="310" height="310" rx="69" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2"/>
+        </g>
+      
+  </g>
+  <path d="M496.20,256.00 L496.08,322.60 L495.71,345.40 L495.09,362.15 L494.23,375.82 L493.11,387.56 L491.74,397.90 L490.12,407.18 L488.24,415.61 L486.10,423.32 L483.69,430.42 L481.01,436.97 L478.06,443.05 L474.81,448.68 L471.27,453.91 L467.43,458.76 L463.26,463.26 L458.76,467.43 L453.91,471.27 L448.68,474.81 L443.05,478.06 L436.97,481.01 L430.42,483.69 L423.32,486.10 L415.61,488.24 L407.18,490.12 L397.90,491.74 L387.56,493.11 L375.82,494.23 L362.15,495.09 L345.40,495.71 L322.60,496.08 L256.00,496.20 L189.40,496.08 L166.60,495.71 L149.85,495.09 L136.18,494.23 L124.44,493.11 L114.10,491.74 L104.82,490.12 L96.39,488.24 L88.68,486.10 L81.58,483.69 L75.03,481.01 L68.95,478.06 L63.32,474.81 L58.09,471.27 L53.24,467.43 L48.74,463.26 L44.57,458.76 L40.73,453.91 L37.19,448.68 L33.94,443.05 L30.99,436.97 L28.31,430.42 L25.90,423.32 L23.76,415.61 L21.88,407.18 L20.26,397.90 L18.89,387.56 L17.77,375.82 L16.91,362.15 L16.29,345.40 L15.92,322.60 L15.80,256.00 L15.92,189.40 L16.29,166.60 L16.91,149.85 L17.77,136.18 L18.89,124.44 L20.26,114.10 L21.88,104.82 L23.76,96.39 L25.90,88.68 L28.31,81.58 L30.99,75.03 L33.94,68.95 L37.19,63.32 L40.73,58.09 L44.57,53.24 L48.74,48.74 L53.24,44.57 L58.09,40.73 L63.32,37.19 L68.95,33.94 L75.03,30.99 L81.58,28.31 L88.68,25.90 L96.39,23.76 L104.82,21.88 L114.10,20.26 L124.44,18.89 L136.18,17.77 L149.85,16.91 L166.60,16.29 L189.40,15.92 L256.00,15.80 L322.60,15.92 L345.40,16.29 L362.15,16.91 L375.82,17.77 L387.56,18.89 L397.90,20.26 L407.18,21.88 L415.61,23.76 L423.32,25.90 L430.42,28.31 L436.97,30.99 L443.05,33.94 L448.68,37.19 L453.91,40.73 L458.76,44.57 L463.26,48.74 L467.43,53.24 L471.27,58.09 L474.81,63.32 L478.06,68.95 L481.01,75.03 L483.69,81.58 L486.10,88.68 L488.24,96.39 L490.12,104.82 L491.74,114.10 L493.11,124.44 L494.23,136.18 L495.09,149.85 L495.71,166.60 L496.08,189.40 Z" fill="none" stroke="url(#rim-06)" stroke-width="3"/>
+</svg>

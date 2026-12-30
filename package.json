@@ -29,7 +29,7 @@
   "files": [
     "dist",
     "extension",
-    "assets",
+    "assets/logo.svg",
     "examples",
     "README*.md",
     "LICENSE"
@@ -49,6 +49,7 @@
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "test": "tsc -p tsconfig.test.json && node --test dist-tests/tests/*.test.js",
     "ext:build": "node scripts/build-extension.mjs",
+    "icon:use": "node scripts/use-icon.mjs",
     "check": "npm run typecheck && npm run build && npm run test && npm run ext:build"
   },
   "dependencies": {

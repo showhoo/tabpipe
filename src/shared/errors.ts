@@ -59,7 +59,7 @@ export class BridgeDisconnectedError extends TabPipeError {
   constructor(message = "TabPipe Firefox extension is not connected to the local daemon.") {
     super(message, {
       code: "BRIDGE_DISCONNECTED",
-      hint: "Install/load the TabPipe Firefox extension, copy the pairing token via `tabpipe daemon token`, and click Connect in the popup.",
+      hint: "Load the TabPipe Firefox extension (about:debugging or AMO) and run `tabpipe pair`.",
       retryable: true,
     });
     this.name = "BridgeDisconnectedError";

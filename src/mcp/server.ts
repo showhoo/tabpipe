@@ -45,8 +45,14 @@ const TOOLS = [
   },
   {
     name: "tabpipe_list_adapters",
-    description: "List all available built-in and custom TabPipe / OpenCLI-compatible site adapters.",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    description: "List or filter built-in and custom TabPipe / OpenCLI-compatible site adapters (42+ sites).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Optional keyword filter matching site, command, or description" },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: "tabpipe_run_adapter",
@@ -102,6 +108,11 @@ export async function runMcpStdioServer(): Promise<void> {
         continue;
       }
 
+      if (req.method === "ping") {
+        send({ id: req.id, result: {} });
+        continue;
+      }
+
       if (req.method === "tools/list") {
         send({ id: req.id, result: { tools: TOOLS } });
         continue;
@@ -115,14 +126,18 @@ export async function runMcpStdioServer(): Promise<void> {
         if (name === "tabpipe_status") {
           payload = await client.ensureDaemon();
         } else if (name === "tabpipe_list_adapters") {
-          payload = registry.list().map((a) => ({
-            site: a.site,
-            command: a.name,
-            access: a.access,
-            strategy: a.strategy,
-            description: a.description,
-            args: a.args,
-          }));
+          const q = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
+          payload = registry
+            .list()
+            .filter((a) => !q || a.site.toLowerCase().includes(q) || a.name.toLowerCase().includes(q) || a.description.toLowerCase().includes(q))
+            .map((a) => ({
+              site: a.site,
+              command: a.name,
+              access: a.access,
+              strategy: a.strategy,
+              description: a.description,
+              args: a.args,
+            }));
         } else if (name === "tabpipe_browser") {
           const action = String(args.action ?? "");
           const engine = (args.engine === "extension" || args.engine === "bidi" ? args.engine : "auto") as EnginePreference;

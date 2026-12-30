@@ -247,7 +247,61 @@ export class TabPipeDaemon {
         this.activePairNonce = null; // Single-use nonce
       }
       const status = valid ? 200 : 403;
-      const html = `<!doctype html><html lang="en" data-tabpipe-pair="${valid ? "ready" : "denied"}"><head><meta charset="utf-8"/><title>TabPipe Pairing</title><style>body{background:#03070d;color:#eef4fc;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0}.card{background:#0b1423;border:1px solid rgba(148,163,184,.25);border-radius:12px;padding:28px 32px;max-width:460px}h1{margin:0 0 10px;font-size:20px;color:#38bdf8}p{margin:0;color:#cbd5e1;line-height:1.5}</style></head><body><div class="card"><h1>TabPipe 页流</h1><p id="pair-status">${valid ? "Pairing with TabPipe Firefox extension..." : "Invalid or expired pairing link. Run `tabpipe pair` again."}</p></div></body></html>`;
+      const port = this.getPort();
+      const html = `<!doctype html>
+<html lang="en" data-tabpipe-pair="${valid ? "ready" : "denied"}" data-pair-state="${valid ? "pending" : "denied"}">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>TabPipe Pairing</title>
+  <style>
+    :root{color-scheme:dark;--bg:#03070d;--card:#091322;--card-hi:#0d1b30;--border:rgba(159,176,199,.2);--rim:rgba(238,244,252,.09);--text:#eef4fc;--muted:#9fb0c7;--accent:#38bdf8;--signal:#d7fb3d;--danger:#f87171}
+    *{box-sizing:border-box}
+    [hidden]{display:none!important}
+    body{background:radial-gradient(520px 260px at 80% -10%,rgba(56,189,248,.12),transparent 70%),var(--bg);color:var(--text);font-family:"Segoe UI Variable Text",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;display:grid;place-items:center;min-height:92vh;margin:0;padding:24px}
+    .card{width:100%;max-width:480px;background:linear-gradient(180deg,var(--card-hi),var(--card));border:1px solid var(--border);box-shadow:inset 0 1px 0 var(--rim),0 20px 48px rgba(0,0,0,.45);border-radius:14px;padding:26px 28px;display:flex;flex-direction:column;gap:14px}
+    .top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .brand{font-size:13px;font-weight:600;color:var(--muted)}
+    .pill{font-family:"Cascadia Mono",ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid var(--border);background:rgba(159,176,199,.1);color:var(--muted)}
+    html[data-pair-state="connected"] .pill{border-color:rgba(215,251,61,.45);background:rgba(215,251,61,.12);color:var(--signal)}
+    html[data-pair-state="denied"] .pill{border-color:rgba(248,113,113,.45);background:rgba(127,29,29,.28);color:#fecaca}
+    h1{margin:0;font-size:20px;line-height:1.3;letter-spacing:-.015em;color:var(--text)}
+    p{margin:0;color:var(--muted);font-size:14px;line-height:1.55}
+    .meta{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border-radius:8px;background:#050a13;border:1px solid var(--border);font-family:"Cascadia Mono",ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px}
+    .meta span:first-child{color:var(--muted)}
+    .meta span:last-child{color:var(--accent);font-weight:600}
+    .next{display:flex;flex-direction:column;gap:7px;padding-top:2px}
+    .next[hidden]{display:none}
+    .next-lbl{font-size:12.5px;color:var(--muted)}
+    .cmd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px 8px 12px;border-radius:8px;background:#050a13;border:1px solid var(--border)}
+    code{font-family:"Cascadia Mono",ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;color:var(--signal)}
+    button{min-height:28px;padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:rgba(159,176,199,.12);color:var(--text);font-size:12px;font-weight:600;cursor:pointer}
+    button:hover{background:rgba(159,176,199,.22)}
+    button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="top">
+      <span class="brand">TabPipe · 页流</span>
+      <span class="pill" id="pair-badge">${valid ? "PAIRING" : "EXPIRED"}</span>
+    </div>
+    <h1 id="pair-title">${valid ? "Connecting to TabPipe Firefox Extension…" : "Invalid or expired pairing link"}</h1>
+    <p id="pair-status" role="status" aria-live="polite">${valid ? "Waiting for the TabPipe Firefox extension content script to complete handshake. Make sure the extension is loaded in about:debugging." : "One-time pairing links expire after a single use or 2 minutes. Run tabpipe pair in your terminal to generate a fresh link."}</p>
+    <div class="meta">
+      <span id="pair-meta-label">Loopback Daemon</span>
+      <span id="pair-endpoint">127.0.0.1:${port}</span>
+    </div>
+    <div class="next" id="pair-next" hidden>
+      <span class="next-lbl" id="pair-next-label">Verify in your terminal:</span>
+      <div class="cmd">
+        <code>tabpipe browser tabs</code>
+        <button id="pair-copy-btn" type="button">Copy command</button>
+      </div>
+    </div>
+  </main>
+</body>
+</html>`;
       res.writeHead(status, {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
@@ -483,18 +537,22 @@ export class TabPipeDaemon {
         let decision;
 
         if (reuse) {
-          const { tabs, decision: listDec } = await this.router.listTabs(pref);
-          const wantedHost = new URL(targetUrl).hostname;
-          const match = tabs.find((t) => {
+          const normalizeUrl = (u: string): string | null => {
             try {
-              return new URL(t.url).hostname === wantedHost;
+              const p = new URL(u);
+              return `${p.origin}${p.pathname.replace(/\/+$/, "") || "/"}${p.search}`;
             } catch {
-              return false;
+              return null;
             }
-          });
-          if (match) {
-            chosenTabId = match.id;
-            decision = listDec;
+          };
+          const wantedNorm = normalizeUrl(targetUrl);
+          if (wantedNorm) {
+            const { tabs, decision: listDec } = await this.router.listTabs(pref);
+            const match = tabs.find((t) => normalizeUrl(t.url) === wantedNorm);
+            if (match) {
+              chosenTabId = match.id;
+              decision = listDec;
+            }
           }
         }
         if (chosenTabId === null) {

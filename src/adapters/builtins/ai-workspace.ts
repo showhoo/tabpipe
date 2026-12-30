@@ -201,7 +201,7 @@ export const AI_AND_KNOWLEDGE_ADAPTERS: AdapterSpec[] = [
       { name: "url", type: "string", positional: true, default: "", help: "Optional chat.deepseek.com URL (defaults to active tab)" },
       { name: "limit", type: "int", default: 200, help: "Maximum messages" },
     ],
-    columns: ["turn", "content"],
+    columns: ["turn", "role", "content"],
     run: async (ctx) => {
       const res = await extractFromUrlOrActiveTab(
         ctx,
@@ -212,14 +212,21 @@ export const AI_AND_KNOWLEDGE_ADAPTERS: AdapterSpec[] = [
           authCheck: { loginUrlPattern: "/sign_in" },
           waitForSelector: ".ds-markdown, [class*='fbb737a4']",
           waitTimeoutMs: 5000,
-          rootSelector: ".ds-markdown, [class*='message'] > div",
+          rootSelector: ".ds-markdown, [class*='fbb737a4'], [class*='message'] > div",
           limit: Number(ctx.args.limit ?? 200),
           fields: {
+            cls: { attr: "class" },
             content: { maxLen: 12000 },
           },
         },
       );
-      return res.rows.filter((r) => r.content).map((r, i) => ({ turn: i + 1, content: r.content ?? "" }));
+      return res.rows
+        .filter((r) => r.content)
+        .map((r, i) => ({
+          turn: i + 1,
+          role: (r.cls || "").includes("ds-markdown") ? "assistant" : i % 2 === 0 ? "user" : "assistant",
+          content: r.content ?? "",
+        }));
     },
   }),
 
@@ -235,7 +242,7 @@ export const AI_AND_KNOWLEDGE_ADAPTERS: AdapterSpec[] = [
       { name: "url", type: "string", positional: true, default: "", help: "Optional kimi.com/chat/... URL (defaults to active tab)" },
       { name: "limit", type: "int", default: 200, help: "Maximum messages" },
     ],
-    columns: ["turn", "content"],
+    columns: ["turn", "role", "content"],
     run: async (ctx) => {
       const res = await extractFromUrlOrActiveTab(
         ctx,
@@ -248,11 +255,18 @@ export const AI_AND_KNOWLEDGE_ADAPTERS: AdapterSpec[] = [
           rootSelector: "[class*='chat-content-item'], .markdown",
           limit: Number(ctx.args.limit ?? 200),
           fields: {
+            cls: { attr: "class" },
             content: { maxLen: 12000 },
           },
         },
       );
-      return res.rows.filter((r) => r.content).map((r, i) => ({ turn: i + 1, content: r.content ?? "" }));
+      return res.rows
+        .filter((r) => r.content)
+        .map((r, i) => ({
+          turn: i + 1,
+          role: (r.cls || "").includes("user") ? "user" : (r.cls || "").includes("assistant") ? "assistant" : i % 2 === 0 ? "user" : "assistant",
+          content: r.content ?? "",
+        }));
     },
   }),
 

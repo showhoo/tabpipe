@@ -1,3 +1,4 @@
+import { TABPIPE_VERSION } from "../shared/config.js";
 import { TabPipeError } from "../shared/errors.js";
 import { evalExpression, resolveTemplate } from "./expr.js";
 import type { AdapterContext, AdapterSpec, PageSession, PipelineStep } from "./types.js";
@@ -21,18 +22,22 @@ async function fetchJsonOrText(
     return res.json !== undefined ? res.json : res.body;
   }
 
+  const ghToken = url.startsWith("https://api.github.com/") ? process.env.GITHUB_TOKEN?.trim() : undefined;
   const res = await fetch(url, {
     method: opts.method ?? "GET",
     headers: {
-      "User-Agent": "TabPipe/0.1.0 (+https://isot.si/tabpipe/)",
+      "User-Agent": `TabPipe/${TABPIPE_VERSION} (+https://isot.si/tabpipe/)`,
+      ...(ghToken ? { Authorization: `Bearer ${ghToken}` } : {}),
       ...(opts.headers ?? {}),
     },
     body: opts.body,
   });
   const text = await res.text();
   if (!res.ok) {
+    const isGhRateLimit = url.startsWith("https://api.github.com/") && (res.status === 403 || res.status === 429);
     throw new TabPipeError(`HTTP fetch failed (${res.status}) for ${url}`, {
       code: res.status === 401 || res.status === 403 ? "AUTH_REQUIRED" : "EXECUTION_ERROR",
+      ...(isGhRateLimit ? { hint: "GitHub public API rate limit reached; set GITHUB_TOKEN in your environment for 5,000 req/hr." } : {}),
     });
   }
   try {

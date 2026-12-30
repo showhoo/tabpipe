@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { BUILTIN_ADAPTERS } from "../adapters/builtins/index.js";
 import { AdapterRegistry } from "../adapters/registry.js";
 import { TabPipeClient } from "../daemon/client.js";
@@ -23,7 +25,21 @@ interface ParsedArgv {
   flags: Record<string, string | boolean>;
 }
 
-function parseArgv(argv: string[]): ParsedArgv {
+const BOOLEAN_FLAGS = new Set([
+  "help",
+  "version",
+  "json",
+  "trusted",
+  "full-page",
+  "fullPage",
+  "active",
+  "submit",
+  "foreground",
+  "no-open",
+  "print-only",
+]);
+
+export function parseArgv(argv: string[]): ParsedArgv {
   const positionals: string[] = [];
   const flags: Record<string, string | boolean> = {};
   for (let i = 0; i < argv.length; i++) {
@@ -35,11 +51,20 @@ function parseArgv(argv: string[]): ParsedArgv {
     if (cur.startsWith("--")) {
       const eq = cur.indexOf("=");
       if (eq !== -1) {
-        flags[cur.slice(2, eq)] = cur.slice(eq + 1);
+        const k = cur.slice(2, eq);
+        const v = cur.slice(eq + 1);
+        flags[k] = BOOLEAN_FLAGS.has(k) ? v !== "false" && v !== "0" : v;
       } else {
         const key = cur.slice(2);
         const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith("-")) {
+        if (BOOLEAN_FLAGS.has(key)) {
+          if (next === "true" || next === "false") {
+            flags[key] = next === "true";
+            i++;
+          } else {
+            flags[key] = true;
+          }
+        } else if (next !== undefined && !next.startsWith("-")) {
           flags[key] = next;
           i++;
         } else {
@@ -51,7 +76,7 @@ function parseArgv(argv: string[]): ParsedArgv {
       const map: Record<string, string> = { f: "format", e: "engine", n: "limit", h: "help", v: "version", o: "out" };
       const key = map[short] ?? short;
       const next = argv[i + 1];
-      if (key !== "help" && key !== "version" && next !== undefined && !next.startsWith("-")) {
+      if (!BOOLEAN_FLAGS.has(key) && next !== undefined && !next.startsWith("-")) {
         flags[key] = next;
         i++;
       } else {
@@ -64,15 +89,48 @@ function parseArgv(argv: string[]): ParsedArgv {
   return { positionals, flags };
 }
 
+function tryOpenUrlInFirefox(url: string): boolean {
+  try {
+    if (process.platform === "win32") {
+      const candidates = [
+        path.join(process.env.PROGRAMFILES ?? "C:\\Program Files", "Mozilla Firefox", "firefox.exe"),
+        path.join(process.env["PROGRAMFILES(X86)"] ?? "C:\\Program Files (x86)", "Mozilla Firefox", "firefox.exe"),
+        path.join(process.env.LOCALAPPDATA ?? "", "Mozilla Firefox", "firefox.exe"),
+      ];
+      const ff = candidates.find((p) => p && fs.existsSync(p));
+      if (ff) {
+        const child = spawn(ff, ["-new-tab", url], { detached: true, stdio: "ignore", windowsHide: true });
+        child.unref();
+        return true;
+      }
+    } else if (process.platform === "darwin") {
+      const ffApp = "/Applications/Firefox.app";
+      if (fs.existsSync(ffApp)) {
+        const child = spawn("open", ["-a", ffApp, url], { detached: true, stdio: "ignore" });
+        child.unref();
+        return true;
+      }
+    } else {
+      const child = spawn("firefox", ["--new-tab", url], { detached: true, stdio: "ignore" });
+      child.on("error", () => {});
+      child.unref();
+      return true;
+    }
+  } catch {
+    // Fallback to printing URL
+  }
+  return false;
+}
+
 function printHelp(): void {
   process.stdout.write(`TabPipe (页流) v${TABPIPE_VERSION} — Pipe logged-in Firefox tabs into your CLI & AI agents
 
 Usage:
   tabpipe <site> <command> [args] [--format table|json|ndjson|yaml|csv|md] [--engine auto|extension|bidi]
   tabpipe browser <action> [args]
-  tabpipe adapters <list|info|run> [...]
+  tabpipe adapters <list|search|info|run> [...]
   tabpipe daemon <start|stop|status|token>
-  tabpipe pair
+  tabpipe pair [--no-open]
   tabpipe policy <show|allow|block|mode> [...]
   tabpipe doctor
   tabpipe mcp
@@ -140,7 +198,29 @@ async function runCli(argv: string[]): Promise<void> {
 
   if (cmd === "pair") {
     const pairUrl = await client.createPairUrl();
-    process.stdout.write(`Open this one-time pairing URL in Firefox (valid for 2 minutes):\n  ${pairUrl}\n`);
+    const skipOpen = flags["no-open"] === true || flags["print-only"] === true;
+    const opened = skipOpen ? false : tryOpenUrlInFirefox(pairUrl);
+    if (opened) {
+      process.stdout.write("Opened one-time pairing tab in Firefox. Waiting for extension handshake...\n");
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 250));
+        try {
+          const st = await client.status();
+          if (st.engines.extension.connected) {
+            process.stdout.write(
+              `Paired with ${st.engines.extension.browserName ?? "Firefox"} (TabPipe Extension v${st.engines.extension.extensionVersion ?? TABPIPE_VERSION}).\n`,
+            );
+            return;
+          }
+        } catch {
+          // continue polling
+        }
+      }
+      process.stdout.write(`Handshake still pending (ensure extension/manifest.json is loaded in Firefox).\nFallback URL:\n  ${pairUrl}\n`);
+    } else {
+      process.stdout.write(`Open this one-time pairing URL in Firefox (valid for 2 minutes):\n  ${pairUrl}\n`);
+    }
     return;
   }
 
@@ -165,7 +245,7 @@ async function runCli(argv: string[]): Promise<void> {
         browser: status?.engines.extension.browserName ?? null,
         hint: status?.engines.extension.connected
           ? "Ready (zero-restart mode)"
-          : "Load extension/ in Firefox (about:debugging or AMO), paste token from `tabpipe daemon token`, and click Connect.",
+          : "Load extension/ in Firefox (about:debugging or AMO), then run `tabpipe pair`.",
       },
       engine2_bidi: {
         discovered: Boolean(bidi.endpoint),
@@ -369,14 +449,18 @@ async function runCli(argv: string[]): Promise<void> {
 
   if (cmd === "adapters") {
     const sub = positionals[1] ?? "list";
-    if (sub === "list") {
-      const rows = registry.list().map((a) => ({
-        site: a.site,
-        command: a.name,
-        access: a.access ?? "read",
-        strategy: a.strategy ?? "auto",
-        description: a.description,
-      }));
+    if (sub === "list" || sub === "search") {
+      const q = String(positionals[2] ?? flags.site ?? "").trim().toLowerCase();
+      const rows = registry
+        .list()
+        .filter((a) => !q || a.site.toLowerCase().includes(q) || a.name.toLowerCase().includes(q) || a.description.toLowerCase().includes(q))
+        .map((a) => ({
+          site: a.site,
+          command: a.name,
+          access: a.access ?? "read",
+          strategy: a.strategy ?? "auto",
+          description: a.description,
+        }));
       process.stdout.write(`${formatOutput(rows, format, ["site", "command", "access", "strategy", "description"])}\n`);
       return;
     }
@@ -405,7 +489,7 @@ async function runCli(argv: string[]): Promise<void> {
       process.stdout.write(`${formatOutput(data, format, spec.columns)}\n`);
       return;
     }
-    throw new ValidationError(`Unknown adapters subcommand "${sub}". Use: list, info, run.`);
+    throw new ValidationError(`Unknown adapters subcommand "${sub}". Use: list, search, info, run.`);
   }
 
   // Otherwise: `tabpipe <site> <command> [positionalArgs...] [--flags...]`
@@ -436,11 +520,22 @@ async function runCli(argv: string[]): Promise<void> {
   process.stdout.write(`${formatOutput(data, format, ranSpec.columns)}\n`);
 }
 
-runCli(process.argv.slice(2)).catch((err) => {
-  const tp = toTabPipeError(err);
-  process.stderr.write(`Error [${tp.code}]: ${tp.message}\n`);
-  if (tp.hint) {
-    process.stderr.write(`Hint: ${tp.hint}\n`);
+const isMainModule = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href;
+  } catch {
+    return false;
   }
-  process.exit(1);
-});
+})();
+
+if (isMainModule) {
+  runCli(process.argv.slice(2)).catch((err) => {
+    const tp = toTabPipeError(err);
+    process.stderr.write(`Error [${tp.code}]: ${tp.message}\n`);
+    if (tp.hint) {
+      process.stderr.write(`Hint: ${tp.hint}\n`);
+    }
+    process.exit(1);
+  });
+}

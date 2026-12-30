@@ -26,13 +26,19 @@ const CAPABILITIES = [
 
 let ws = null;
 let reconnectTimer = null;
+let connectPromise = null;
 let lastError = "";
+let lastErrorCode = "";
 let tabPipeGroupId = null;
 let state = {
   port: DEFAULT_PORT,
   token: "",
   paused: false,
   connected: false,
+  connectedSince: null,
+  rpcCount: 0,
+  lastRpcMethod: "",
+  lastRpcAt: null,
   activeLeasedTabs: [],
 };
 
@@ -61,16 +67,37 @@ async function saveSettings(patch) {
   });
 }
 
+function getSnapshotState() {
+  return {
+    ...state,
+    lastError,
+    lastErrorCode,
+    version: EXTENSION_VERSION,
+  };
+}
+
+function broadcastState() {
+  browser.runtime.sendMessage({ type: "state_changed", state: getSnapshotState() }).catch(() => {});
+}
+
 function updateBadge() {
   if (state.paused) {
     browser.action.setBadgeText({ text: "II" }).catch(() => {});
     browser.action.setBadgeBackgroundColor({ color: "#f59e0b" }).catch(() => {});
+    if (typeof browser.action.setBadgeTextColor === "function") {
+      browser.action.setBadgeTextColor({ color: "#03070d" }).catch(() => {});
+    }
   } else if (state.connected) {
+    // avoid-ai-design-ignore: SD2 (isot.si brand signal token)
     browser.action.setBadgeText({ text: "ON" }).catch(() => {});
-    browser.action.setBadgeBackgroundColor({ color: "#10b981" }).catch(() => {});
+    browser.action.setBadgeBackgroundColor({ color: "#d7fb3d" }).catch(() => {});
+    if (typeof browser.action.setBadgeTextColor === "function") {
+      browser.action.setBadgeTextColor({ color: "#03070d" }).catch(() => {});
+    }
   } else {
     browser.action.setBadgeText({ text: "" }).catch(() => {});
   }
+  broadcastState();
 }
 
 function sendJson(obj) {
@@ -87,97 +114,143 @@ function scheduleReconnect(delayMs = 4000) {
   }, delayMs);
 }
 
-async function connect() {
+async function connect(waitMs = 2200) {
   await loadSettings();
   if (!state.token) {
     state.connected = false;
+    state.connectedSince = null;
+    lastErrorCode = "NO_TOKEN";
     lastError = "No pairing token configured.";
     updateBadge();
-    return;
+    return false;
   }
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
-    return;
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    return true;
+  }
+  if (connectPromise) {
+    return connectPromise;
   }
 
   const endpoint = `ws://127.0.0.1:${state.port}/ws/extension?token=${encodeURIComponent(state.token)}`;
-  try {
-    const socket = new WebSocket(endpoint);
-    ws = socket;
-
-    socket.addEventListener("open", () => {
-      if (ws !== socket) return;
-      state.connected = true;
-      lastError = "";
-      updateBadge();
-      sendJson({
-        type: "hello",
-        extensionVersion: EXTENSION_VERSION,
-        browserName: "Firefox",
-        capabilities: CAPABILITIES,
-        paused: state.paused,
-      });
-    });
-
-    socket.addEventListener("message", async (event) => {
-      let msg;
-      try {
-        msg = JSON.parse(String(event.data));
-      } catch {
-        return;
+  const currentAttempt = new Promise((resolve) => {
+    let settled = false;
+    const settle = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(waitTimer);
+      if (connectPromise === currentAttempt) {
+        connectPromise = null;
       }
-      if (msg.type !== "rpc_request") return;
+      resolve(ok);
+    };
+    const waitTimer = setTimeout(() => settle(Boolean(state.connected)), waitMs);
 
-      if (state.paused) {
-        sendJson({
-          type: "rpc_response",
-          id: msg.id,
-          ok: false,
-          error: { code: "BRIDGE_DISCONNECTED", message: "TabPipe extension is paused by user." },
-        });
-        return;
-      }
+    try {
+      const socket = new WebSocket(endpoint);
+      ws = socket;
 
-      try {
-        const result = await handleRpc(msg.method, msg.params || {});
-        sendJson({ type: "rpc_response", id: msg.id, ok: true, result });
-      } catch (err) {
-        sendJson({
-          type: "rpc_response",
-          id: msg.id,
-          ok: false,
-          error: {
-            code: err && err.code ? String(err.code) : "EXECUTION_ERROR",
-            message: err instanceof Error ? err.message : String(err),
-            hint: err && err.hint ? String(err.hint) : undefined,
-          },
-        });
-      }
-    });
-
-    socket.addEventListener("close", (ev) => {
-      if (ws === socket) {
-        ws = null;
-        state.connected = false;
-        lastError = ev.code === 1000 ? "" : `Disconnected (code ${ev.code})`;
+      socket.addEventListener("open", () => {
+        if (ws !== socket) {
+          settle(false);
+          return;
+        }
+        state.connected = true;
+        state.connectedSince = Date.now();
+        lastError = "";
+        lastErrorCode = "";
         updateBadge();
-        scheduleReconnect(4000);
-      }
-    });
+        sendJson({
+          type: "hello",
+          extensionVersion: EXTENSION_VERSION,
+          browserName: "Firefox",
+          capabilities: CAPABILITIES,
+          paused: state.paused,
+        });
+        settle(true);
+      });
 
-    socket.addEventListener("error", () => {
-      if (ws === socket) {
-        lastError = `Cannot connect to 127.0.0.1:${state.port}`;
-      }
-    });
-  } catch (err) {
-    lastError = err instanceof Error ? err.message : String(err);
-    state.connected = false;
-    updateBadge();
-    scheduleReconnect(5000);
-  }
+      socket.addEventListener("message", async (event) => {
+        let msg;
+        try {
+          msg = JSON.parse(String(event.data));
+        } catch {
+          return;
+        }
+        if (msg.type !== "rpc_request") return;
+
+        if (state.paused) {
+          sendJson({
+            type: "rpc_response",
+            id: msg.id,
+            ok: false,
+            error: { code: "BRIDGE_DISCONNECTED", message: "TabPipe extension is paused by user." },
+          });
+          return;
+        }
+
+        state.rpcCount += 1;
+        state.lastRpcMethod = String(msg.method || "");
+        state.lastRpcAt = Date.now();
+        broadcastState();
+
+        try {
+          const result = await handleRpc(msg.method, msg.params || {});
+          sendJson({ type: "rpc_response", id: msg.id, ok: true, result });
+        } catch (err) {
+          sendJson({
+            type: "rpc_response",
+            id: msg.id,
+            ok: false,
+            error: {
+              code: err && err.code ? String(err.code) : "EXECUTION_ERROR",
+              message: err instanceof Error ? err.message : String(err),
+              hint: err && err.hint ? String(err.hint) : undefined,
+            },
+          });
+        }
+      });
+
+      socket.addEventListener("close", (ev) => {
+        if (ws === socket) {
+          ws = null;
+          state.connected = false;
+          state.connectedSince = null;
+          if (ev.code === 1000) {
+            lastError = "";
+            lastErrorCode = "";
+          } else {
+            lastErrorCode = ev.code === 1006 ? "DAEMON_UNREACHABLE" : "WS_CLOSED";
+            lastError = `Disconnected from 127.0.0.1:${state.port} (code ${ev.code})`;
+          }
+          updateBadge();
+          scheduleReconnect(4000);
+        }
+        settle(false);
+      });
+
+      socket.addEventListener("error", () => {
+        if (ws === socket) {
+          lastErrorCode = "DAEMON_UNREACHABLE";
+          lastError = `Cannot connect to 127.0.0.1:${state.port}`;
+        }
+      });
+    } catch (err) {
+      lastErrorCode = "WS_INIT_ERROR";
+      lastError = err instanceof Error ? err.message : String(err);
+      state.connected = false;
+      state.connectedSince = null;
+      updateBadge();
+      scheduleReconnect(5000);
+      settle(false);
+    }
+  });
+
+  connectPromise = currentAttempt;
+  return currentAttempt;
 }
 
 function disconnect() {
+  connectPromise = null;
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
@@ -376,15 +449,28 @@ async function pageExtractFunc(spec) {
   if (ac.captchaSelector && document.querySelector(ac.captchaSelector)) captchaDetected = true;
 
   const roots = Array.from(document.querySelectorAll(spec.rootSelector)).slice(0, Number(spec.limit || 20));
+  const normalizeLink = (rawVal) => {
+    const trimmed = String(rawVal || "").trim();
+    if (!trimmed || /^javascript:/i.test(trimmed)) return "";
+    try {
+      return new URL(trimmed, href).href;
+    } catch {
+      return trimmed;
+    }
+  };
   const readEl = (el, rule) => {
     if (!el) return "";
     if (rule.attr) {
-      if ((rule.attr === "href" || rule.attr === "src") && rule.attr in el && typeof el[rule.attr] === "string") {
-        return el[rule.attr] || el.getAttribute(rule.attr) || "";
+      if (rule.attr === "href" || rule.attr === "src") {
+        const rawVal = (rule.attr in el && typeof el[rule.attr] === "string" ? el[rule.attr] : "") || el.getAttribute(rule.attr) || "";
+        return normalizeLink(rawVal);
       }
       return el.getAttribute(rule.attr) || "";
     }
-    if (rule.prop && rule.prop in el) return String(el[rule.prop] ?? "");
+    if (rule.prop && rule.prop in el) {
+      const propVal = String(el[rule.prop] ?? "");
+      return rule.prop === "href" || rule.prop === "src" ? normalizeLink(propVal) : propVal;
+    }
     return el.innerText || el.textContent || "";
   };
 
@@ -425,16 +511,20 @@ function safeStaticEvalFunc(expression) {
   }
   // Structured page.read / page.links / page.tables / page.meta shortcuts
   if (expr.includes("document.querySelector('article, main") || expr.includes("word_count")) {
+    const maxMatch = expr.match(/\.slice\(0,\s*(\d+)\)/);
+    const maxChars = maxMatch ? Math.min(Math.max(Number(maxMatch[1]), 1), 200000) : 6000;
     const root = document.querySelector('article, main, [role="main"]') || document.body;
     const text = (root?.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
     const words = text ? text.split(/\s+/).length : 0;
-    return { supported: true, value: { title: document.title, url: location.href, word_count: words, text: text.slice(0, 6000), truncated: text.length > 6000 } };
+    return { supported: true, value: { title: document.title, url: location.href, word_count: words, text: text.slice(0, maxChars), truncated: text.length > maxChars } };
   }
   if (expr.includes("a[href]") && expr.includes("seen.has(href)")) {
+    const limMatch = expr.match(/rows\.length\s*>=\s*(\d+)/);
+    const maxLinks = limMatch ? Math.min(Math.max(Number(limMatch[1]), 1), 500) : 50;
     const seen = new Set();
     const rows = [];
     for (const a of document.querySelectorAll("a[href]")) {
-      if (rows.length >= 50) break;
+      if (rows.length >= maxLinks) break;
       const href = a.href;
       if (!href || !/^https?:/.test(href) || seen.has(href)) continue;
       seen.add(href);
@@ -464,8 +554,10 @@ function safeStaticEvalFunc(expression) {
     };
   }
   if (expr.includes("document.querySelectorAll('table')")) {
+    const idxMatch = expr.match(/tables\[(\d+)\]/);
+    const tableIdx = idxMatch ? Number(idxMatch[1]) : 0;
     const tables = Array.from(document.querySelectorAll("table"));
-    const table = tables[0];
+    const table = tables[tableIdx];
     if (!table) return { supported: true, value: [] };
     const trs = Array.from(table.querySelectorAll("tr"));
     if (trs.length === 0) return { supported: true, value: [] };
@@ -535,7 +627,10 @@ async function handleRpc(method, params) {
       const created = await browser.tabs.create({ url, active: Boolean(params.active) });
       if (params.leaseGroup !== false && typeof created.id === "number") {
         await maybeGroupLeasedTab(created.id);
-        if (!state.activeLeasedTabs.includes(created.id)) state.activeLeasedTabs.push(created.id);
+        if (!state.activeLeasedTabs.includes(created.id)) {
+          state.activeLeasedTabs.push(created.id);
+          broadcastState();
+        }
       }
       const loaded = await waitForTabComplete(created.id);
       return {
@@ -552,6 +647,7 @@ async function handleRpc(method, params) {
       const tabId = Number(params.tabId);
       await browser.tabs.remove(tabId);
       state.activeLeasedTabs = state.activeLeasedTabs.filter((id) => id !== tabId);
+      broadcastState();
       return { closed: true };
     }
 
@@ -681,17 +777,59 @@ async function handleRpc(method, params) {
 browser.runtime.onMessage.addListener((msg) => {
   if (!msg || typeof msg !== "object") return undefined;
   if (msg.type === "popup_get_state") {
-    return Promise.resolve({ ...state, lastError, version: EXTENSION_VERSION });
+    return (async () => {
+      await loadSettings();
+      let activeTab = null;
+      try {
+        const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+        if (tab) {
+          activeTab = {
+            id: tab.id,
+            title: tab.title || "",
+            url: tab.url || "",
+            bridgeable: isAllowedHttpUrl(tab.url || ""),
+          };
+        }
+      } catch {
+        activeTab = null;
+      }
+      return { ...getSnapshotState(), activeTab };
+    })();
   }
   if (msg.type === "popup_save_and_connect") {
     return (async () => {
       disconnect();
+      const nextPort = Number(msg.port);
+      const safePort = Number.isInteger(nextPort) && nextPort >= 1024 && nextPort <= 65535 ? nextPort : DEFAULT_PORT;
       await saveSettings({
-        port: Number(msg.port) || DEFAULT_PORT,
+        port: safePort,
         token: String(msg.token || "").trim(),
+        paused: false,
       });
-      await connect();
-      return { ...state, lastError, version: EXTENSION_VERSION };
+      await connect(2400);
+      return getSnapshotState();
+    })();
+  }
+  if (msg.type === "popup_disconnect") {
+    return (async () => {
+      disconnect();
+      lastError = "";
+      lastErrorCode = "";
+      state.connectedSince = null;
+      updateBadge();
+      return getSnapshotState();
+    })();
+  }
+  if (msg.type === "popup_release_leases") {
+    return (async () => {
+      const ids = [...state.activeLeasedTabs];
+      state.activeLeasedTabs = [];
+      tabPipeGroupId = null;
+      if (ids.length > 0) {
+        await browser.tabs.remove(ids).catch(() => {});
+      }
+      broadcastState();
+      return getSnapshotState();
     })();
   }
   if (msg.type === "popup_toggle_pause") {
@@ -699,14 +837,18 @@ browser.runtime.onMessage.addListener((msg) => {
       await saveSettings({ paused: !state.paused });
       updateBadge();
       sendJson({ type: "state", paused: state.paused });
-      return { ...state, lastError, version: EXTENSION_VERSION };
+      return getSnapshotState();
     })();
   }
   return undefined;
 });
 
 browser.tabs.onRemoved.addListener((tabId) => {
+  const prevLen = state.activeLeasedTabs.length;
   state.activeLeasedTabs = state.activeLeasedTabs.filter((id) => id !== tabId);
+  if (state.activeLeasedTabs.length !== prevLen) {
+    broadcastState();
+  }
 });
 
 browser.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 1 });

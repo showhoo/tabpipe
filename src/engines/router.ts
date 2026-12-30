@@ -48,6 +48,14 @@ export class DualEngineRouter {
     }
   }
 
+  private async assertTabAllowed(backend: EngineBackend, tabId: number | string): Promise<void> {
+    const tabs = await backend.listTabs();
+    const target = tabs.find((t) => String(t.id) === String(tabId));
+    if (target && target.url && target.url !== "about:blank") {
+      this.assertUrlAllowed(target.url);
+    }
+  }
+
   async selectEngine(
     requiredCapabilities: Capability[],
     preference: EnginePreference = "auto",
@@ -161,22 +169,26 @@ export class DualEngineRouter {
   async evaluate(tabId: number | string, expression: string, opts?: EvalOptions, pref: EnginePreference = "auto"): Promise<{ value: unknown; decision: RouteDecision }> {
     const cap: Capability = opts?.world === "ISOLATED" ? "eval_isolated" : "eval_main";
     const { backend, decision } = await this.selectEngine([cap], pref);
+    await this.assertTabAllowed(backend, tabId);
     return { value: await backend.evaluate(tabId, expression, opts), decision };
   }
 
   async extract(tabId: number | string, spec: DomExtractSpec, pref: EnginePreference = "auto"): Promise<{ extracted: DomExtractResult; decision: RouteDecision }> {
     const { backend, decision } = await this.selectEngine(["dom_snapshot"], pref);
+    await this.assertTabAllowed(backend, tabId);
     return { extracted: await backend.extract(tabId, spec), decision };
   }
 
   async snapshot(tabId: number | string, opts?: SnapshotOptions, pref: EnginePreference = "auto"): Promise<{ snapshot: SnapshotResult; decision: RouteDecision }> {
     const { backend, decision } = await this.selectEngine(["dom_snapshot"], pref);
+    await this.assertTabAllowed(backend, tabId);
     return { snapshot: await backend.snapshot(tabId, opts), decision };
   }
 
   async click(tabId: number | string, target: string, opts?: ClickOptions, pref: EnginePreference = "auto"): Promise<{ clicked: boolean; target: string; decision: RouteDecision }> {
     const cap: Capability = opts?.trusted ? "trusted_input" : "synthetic_input";
     const { backend, decision } = await this.selectEngine([cap], pref);
+    await this.assertTabAllowed(backend, tabId);
     const res = await backend.click(tabId, target, opts);
     return { clicked: res.clicked, target: res.target, decision };
   }
@@ -184,6 +196,7 @@ export class DualEngineRouter {
   async fill(tabId: number | string, target: string, value: string, opts?: FillOptions, pref: EnginePreference = "auto"): Promise<{ filled: boolean; target: string; decision: RouteDecision }> {
     const cap: Capability = opts?.trusted ? "trusted_input" : "synthetic_input";
     const { backend, decision } = await this.selectEngine([cap], pref);
+    await this.assertTabAllowed(backend, tabId);
     const res = await backend.fill(tabId, target, value, opts);
     return { filled: res.filled, target: res.target, decision };
   }
@@ -191,6 +204,7 @@ export class DualEngineRouter {
   async pageFetch(tabId: number | string, req: PageFetchRequest, pref: EnginePreference = "auto"): Promise<{ response: PageFetchResponse; decision: RouteDecision }> {
     this.assertUrlAllowed(req.url);
     const { backend, decision } = await this.selectEngine(["page_fetch"], pref);
+    await this.assertTabAllowed(backend, tabId);
     return { response: await backend.pageFetch(tabId, req), decision };
   }
 
@@ -203,11 +217,13 @@ export class DualEngineRouter {
   async screenshot(tabId: number | string, opts?: ScreenshotOptions, pref: EnginePreference = "auto"): Promise<{ screenshot: ScreenshotResult; decision: RouteDecision }> {
     const cap: Capability = opts?.fullPage ? "full_page_screenshot" : "visible_screenshot";
     const { backend, decision } = await this.selectEngine([cap], pref);
+    await this.assertTabAllowed(backend, tabId);
     return { screenshot: await backend.screenshot(tabId, opts), decision };
   }
 
   async setFiles(tabId: number | string, selector: string, files: string[], pref: EnginePreference = "auto"): Promise<{ uploaded: boolean; count: number; decision: RouteDecision }> {
     const { backend, decision } = await this.selectEngine(["file_upload"], pref);
+    await this.assertTabAllowed(backend, tabId);
     const res = await backend.setFiles(tabId, selector, files);
     return { uploaded: res.uploaded, count: res.count, decision };
   }

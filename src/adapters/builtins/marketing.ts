@@ -18,11 +18,68 @@ function extractYoutubeVideoId(raw: string): string {
   throw new TabPipeError(`Invalid YouTube video ID or URL: "${raw}"`, { code: "VALIDATION_ERROR" });
 }
 
+export function decodeHtmlEntities(s: string): string {
+  return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
+      const cp = Number.parseInt(hex, 16);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec: string) => {
+      const cp = Number.parseInt(dec, 10);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&mdash;/gi, "—")
+    .replace(/&ndash;/gi, "–")
+    .replace(/&hellip;/gi, "…")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, "&");
+}
+
+export function extractJsonArrayAfterKey(source: string, keyMarker: string): string | null {
+  const startKey = source.indexOf(keyMarker);
+  if (startKey === -1) return null;
+  let i = startKey + keyMarker.length;
+  while (i < source.length && /\s/.test(source[i]!)) i++;
+  if (source[i] !== "[") return null;
+  const openIdx = i;
+  let depth = 0;
+  let inStr = false;
+  let escaped = false;
+  for (; i < source.length; i++) {
+    const ch = source[i]!;
+    if (inStr) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inStr = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+    } else if (ch === "[") {
+      depth++;
+    } else if (ch === "]") {
+      depth--;
+      if (depth === 0) {
+        return source.slice(openIdx, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
 function parseRssItems(xml: string, limit: number): Array<{ title: string; link: string; pubDate: string; creator: string }> {
   const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)];
   const read = (block: string, tag: string) => {
     const m = block.match(new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>|([\\s\\S]*?))</${tag}>`, "i"));
-    return (m?.[1] ?? m?.[2] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    return decodeHtmlEntities(m?.[1] ?? m?.[2] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   };
   return items.slice(0, limit).map((m) => {
     const b = m[1] ?? "";
@@ -33,15 +90,6 @@ function parseRssItems(xml: string, limit: number): Array<{ title: string; link:
       creator: read(b, "dc:creator") || read(b, "author"),
     };
   });
-}
-
-function decodeHtmlEntities(s: string): string {
-  return s
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&amp;/g, "&");
 }
 
 function parseAtomEntries(xml: string, limit: number): Array<{ title: string; link: string; published: string; author: string; summary: string }> {
@@ -337,14 +385,14 @@ export const MARKETING_ADAPTERS: AdapterSpec[] = [
         if (!htmlRes.ok || !htmlRes.body) {
           throw new TabPipeError(`Failed to fetch YouTube watch page (${htmlRes.status})`, { code: "EXECUTION_ERROR" });
         }
-        const match = htmlRes.body.match(/"captionTracks":(\[[\s\S]*?\])\s*,\s*"audioTracks"/);
-        if (!match?.[1]) {
+        const rawTracks = extractJsonArrayAfterKey(htmlRes.body, '"captionTracks":');
+        if (!rawTracks) {
           throw new TabPipeError(`No caption tracks found on YouTube video ${id}.`, {
             code: "EXECUTION_ERROR",
             hint: "Verify the video has CC/subtitles enabled on YouTube.",
           });
         }
-        const tracks = JSON.parse(match[1]) as Array<{ baseUrl: string; languageCode: string }>;
+        const tracks = JSON.parse(rawTracks) as Array<{ baseUrl: string; languageCode: string }>;
         const chosen =
           tracks.find((t) => t.languageCode.toLowerCase() === lang) ??
           tracks.find((t) => t.languageCode.toLowerCase().startsWith(lang)) ??

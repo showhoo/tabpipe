@@ -1,5 +1,6 @@
 import { TabPipeError } from "../../shared/errors.js";
 import { defineAdapter, type AdapterSpec } from "../types.js";
+import { decodeHtmlEntities } from "./marketing.js";
 
 export const RESEARCH_ADAPTERS: AdapterSpec[] = [
   // --- arXiv (Public scientific & engineering preprints) ---
@@ -26,7 +27,7 @@ export const RESEARCH_ADAPTERS: AdapterSpec[] = [
       const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)];
       const tag = (block: string, name: string) => {
         const m = block.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`));
-        return m?.[1]?.replace(/\s+/g, " ").trim() ?? "";
+        return decodeHtmlEntities(m?.[1] ?? "").replace(/\s+/g, " ").trim();
       };
       return entries.map((m) => {
         const block = m[1] ?? "";

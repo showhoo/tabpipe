@@ -1,6 +1,7 @@
 import { AuthRequiredError, TabPipeError } from "../../shared/errors.js";
 import type { DomExtractResult } from "../../shared/protocol.js";
 import { defineAdapter, type AdapterSpec } from "../types.js";
+import { decodeHtmlEntities } from "./marketing.js";
 
 export function assertNoAuthOrCaptchaGate(res: DomExtractResult, site: string, loginUrl: string): void {
   if (res.captchaDetected) {
@@ -250,7 +251,7 @@ export const GITHUB_ADAPTERS: AdapterSpec[] = [
       return articles.slice(0, limit).map((m, idx) => {
         const b = m[1] ?? "";
         const repoHref = b.match(/<h2[^>]*>[\s\S]*?<a[^>]+href="\/([^"?#]+)"/)?.[1]?.trim() ?? "";
-        const desc = (b.match(/<p class="col-9[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+        const desc = decodeHtmlEntities((b.match(/<p class="col-9[^"]*">([\s\S]*?)<\/p>/)?.[1] ?? "").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
         const progLang = (b.match(/itemprop="programmingLanguage">([^<]+)</)?.[1] ?? "").trim();
         const starsTotal = (b.match(/href="\/[^"]+\/stargazers"[^>]*>([\s\S]*?)<\/a>/)?.[1] ?? "").replace(/<[^>]+>/g, "").replace(/\s+/g, "").trim();
         const starsPeriod = (b.match(/([0-9,]+\s+stars\s+(?:today|this week|this month))/i)?.[1] ?? "").trim();

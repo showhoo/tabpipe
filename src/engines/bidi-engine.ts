@@ -383,15 +383,24 @@ export class BidiEngine implements EngineBackend {
       if (ac.loginSelector && document.querySelector(ac.loginSelector)) authRequired = true;
       if (ac.captchaSelector && document.querySelector(ac.captchaSelector)) captchaDetected = true;
       const roots = Array.from(document.querySelectorAll(spec.rootSelector)).slice(0, spec.limit || 20);
+      const normalizeLink = (rawVal) => {
+        const trimmed = String(rawVal || '').trim();
+        if (!trimmed || /^javascript:/i.test(trimmed)) return '';
+        try { return new URL(trimmed, href).href; } catch { return trimmed; }
+      };
       const readEl = (el, rule) => {
         if (!el) return '';
         if (rule.attr) {
-          if ((rule.attr === 'href' || rule.attr === 'src') && rule.attr in el && typeof el[rule.attr] === 'string') {
-            return el[rule.attr] || el.getAttribute(rule.attr) || '';
+          if (rule.attr === 'href' || rule.attr === 'src') {
+            const rawVal = (rule.attr in el && typeof el[rule.attr] === 'string' ? el[rule.attr] : '') || el.getAttribute(rule.attr) || '';
+            return normalizeLink(rawVal);
           }
           return el.getAttribute(rule.attr) || '';
         }
-        if (rule.prop && rule.prop in el) return String(el[rule.prop] ?? '');
+        if (rule.prop && rule.prop in el) {
+          const propVal = String(el[rule.prop] ?? '');
+          return rule.prop === 'href' || rule.prop === 'src' ? normalizeLink(propVal) : propVal;
+        }
         return (el.innerText || el.textContent || '');
       };
       const rows = roots.map((root) => {
@@ -545,19 +554,29 @@ export class BidiEngine implements EngineBackend {
   }
 
   async getCookies(url: string): Promise<CookieEntry[]> {
-    const res = (await this.send("storage.getCookies", {
-      filter: { domain: new URL(url).hostname },
-    })) as { cookies?: Array<Record<string, unknown>> };
-    return (res.cookies ?? []).map((c) => ({
-      name: String(c.name ?? ""),
-      value: typeof c.value === "object" && c.value && "value" in c.value ? String((c.value as { value: unknown }).value) : String(c.value ?? ""),
-      domain: String(c.domain ?? ""),
-      path: String(c.path ?? "/"),
-      secure: Boolean(c.secure),
-      httpOnly: Boolean(c.httpOnly),
-      sameSite: c.sameSite ? String(c.sameSite) : undefined,
-      expirationDate: typeof c.expiry === "number" ? c.expiry : undefined,
-    }));
+    const parsed = new URL(url);
+    const wantedHost = parsed.hostname.toLowerCase();
+    const wantedPath = parsed.pathname || "/";
+    const isSecure = parsed.protocol === "https:";
+    const res = (await this.send("storage.getCookies", {})) as { cookies?: Array<Record<string, unknown>> };
+    return (res.cookies ?? [])
+      .map((c) => ({
+        name: String(c.name ?? ""),
+        value: typeof c.value === "object" && c.value && "value" in c.value ? String((c.value as { value: unknown }).value) : String(c.value ?? ""),
+        domain: String(c.domain ?? ""),
+        path: String(c.path ?? "/"),
+        secure: Boolean(c.secure),
+        httpOnly: Boolean(c.httpOnly),
+        sameSite: c.sameSite ? String(c.sameSite) : undefined,
+        expirationDate: typeof c.expiry === "number" ? c.expiry : undefined,
+      }))
+      .filter((c) => {
+        const cookieDom = c.domain.toLowerCase().replace(/^\./, "");
+        const hostOk = wantedHost === cookieDom || wantedHost.endsWith(`.${cookieDom}`);
+        const pathOk = wantedPath.startsWith(c.path || "/");
+        const secOk = !c.secure || isSecure;
+        return Boolean(cookieDom) && hostOk && pathOk && secOk;
+      });
   }
 
   async screenshot(tabId: number | string, opts?: ScreenshotOptions): Promise<ScreenshotResult> {

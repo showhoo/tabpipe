@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { WebSocket } from "ws";
+import { TABPIPE_VERSION } from "../shared/config.js";
 import { BridgeDisconnectedError, EngineUpgradeRequiredError, TabPipeError, TimeoutError } from "../shared/errors.js";
 import {
   EXTENSION_CAPABILITIES,
@@ -49,7 +50,7 @@ export class ExtensionEngine implements EngineBackend {
     this.socket = socket;
     this.hello = hello ?? {
       type: "hello",
-      extensionVersion: "0.1.0",
+      extensionVersion: TABPIPE_VERSION,
       browserName: "Firefox",
       capabilities: [...EXTENSION_CAPABILITIES],
       paused: false,

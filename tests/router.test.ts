@@ -112,3 +112,30 @@ test("DualEngineRouter enforces domain blocklist, allowlist_only mode and HTTP(S
   assert.doesNotThrow(() => strictRouter.assertUrlAllowed("https://api.github.com/repos/showhoo/tabpipe"));
   assert.throws(() => strictRouter.assertUrlAllowed("https://example.com"), DomainBlockedError);
 });
+
+test("DualEngineRouter blocks snapshot, click, evaluate, and screenshot on already-open tabs matching blocked domains", async () => {
+  const extWithBankTab = {
+    kind: "extension" as const,
+    isAvailable: () => true,
+    capabilities: () => EXTENSION_CAPABILITIES,
+    listTabs: async () => [
+      { id: 1, title: "Allowed", url: "https://example.com/docs", active: false, engine: "extension" as const },
+      { id: 99, title: "Online Banking", url: "https://portal.bank.example.com/account", active: true, engine: "extension" as const },
+    ],
+    snapshot: async () => ({ url: "https://example.com/docs", title: "Allowed", engine: "extension" as const, textPreview: "", nodes: [], truncated: false }),
+    click: async (_tabId: number | string, target: string) => ({ clicked: true, target, engine: "extension" as const }),
+    evaluate: async () => "ok",
+    screenshot: async () => ({ format: "png" as const, base64: "PNG", fullPage: false, engine: "extension" as const }),
+  } as unknown as ExtensionEngine;
+
+  const router = new DualEngineRouter(extWithBankTab, createFakeBidi(false), () => openPolicy);
+  // Allowed open tab succeeds
+  const okSnap = await router.snapshot(1);
+  assert.equal(okSnap.snapshot.title, "Allowed");
+
+  // Blocked open tab is rejected across all inspection/action primitives
+  await assert.rejects(() => router.snapshot(99), DomainBlockedError);
+  await assert.rejects(() => router.click(99, "@e1"), DomainBlockedError);
+  await assert.rejects(() => router.evaluate(99, "document.title"), DomainBlockedError);
+  await assert.rejects(() => router.screenshot(99), DomainBlockedError);
+});

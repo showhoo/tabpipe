@@ -1,5 +1,6 @@
 import { TabPipeError } from "../../shared/errors.js";
 import { defineAdapter, type AdapterSpec } from "../types.js";
+import { decodeHtmlEntities } from "./marketing.js";
 
 const CWS_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -13,7 +14,7 @@ async function parseCwsDetail(cwsId: string): Promise<Record<string, unknown>> {
   if (!res.ok) throw new TabPipeError(`Chrome Web Store returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
   const html = await res.text();
   const rawTitle = (html.match(/<title>(.*?)<\/title>/s)?.[1] ?? "").replace(" - Chrome Web Store", "").trim();
-  const title = rawTitle.replace(/&amp;/g, "&").replace(/&#39;/g, "'").replace(/&quot;/g, '"');
+  const title = decodeHtmlEntities(rawTitle);
   const rating = html.match(/([0-9]\.[0-9]|[0-9])\s+out of 5/)?.[1] ?? "";
   const ratingsCount = html.match(/>([0-9.,KMB]+)\s*ratings?<\/a>/)?.[1] ?? "";
   const users = html.match(/<span[^>]*>([^<]+)<\/span>\s*<span[^>]*>users<\/span>/)?.[1]?.trim() ?? "";

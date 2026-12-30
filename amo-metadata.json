@@ -7,11 +7,9 @@
     ]
   },
   "tags": [
-    "developer tools",
-    "cli",
-    "automation",
-    "markdown",
-    "privacy"
+    "privacy",
+    "search",
+    "dark mode"
   ],
   "name": {
     "en-US": "TabPipe — Browser CLI & MCP Bridge",

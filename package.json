@@ -14,7 +14,7 @@
     "node": ">=22.0.0"
   },
   "bin": {
-    "tabpipe": "./dist/cli/main.js"
+    "tabpipe": "dist/cli/main.js"
   },
   "exports": {
     ".": {

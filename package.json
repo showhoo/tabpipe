@@ -30,8 +30,7 @@
     "dist",
     "extension",
     "examples",
-    "README.md",
-    "README.zh-CN.md",
+    "README*.md",
     "LICENSE"
   ],
   "keywords": [

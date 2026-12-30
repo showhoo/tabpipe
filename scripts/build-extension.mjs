@@ -162,11 +162,16 @@ const srcZipPath = path.join(outDir, `tabpipe-firefox-${ver}-source.zip`);
 writeDeterministicZip(collectFiles(extDir, "", new Set(["icon.svg"])), xpiPath);
 
 // -source.zip contains full reproducible build context for AMO reviewers
+const readmeEntries = fs
+  .readdirSync(root)
+  .filter((name) => /^README(\.[A-Za-z-]+)?\.md$/.test(name))
+  .map((name) => ({ absPath: path.join(root, name), zipPath: name }));
+
 const sourceEntries = [
   ...collectFiles(extDir, "extension"),
   { absPath: path.join(root, "scripts", "build-extension.mjs"), zipPath: "scripts/build-extension.mjs" },
   { absPath: path.join(root, "package.json"), zipPath: "package.json" },
-  { absPath: path.join(root, "README.md"), zipPath: "README.md" },
+  ...readmeEntries,
   { absPath: path.join(root, "LICENSE"), zipPath: "LICENSE" },
 ];
 writeDeterministicZip(sourceEntries, srcZipPath);

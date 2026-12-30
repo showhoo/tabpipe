@@ -314,7 +314,16 @@ async function maybeGroupLeasedTab(tabId) {
 
 function pageSnapshotFunc(maxNodes, maxTextChars) {
   const selector = 'a[href],button,input,textarea,select,[role="button"],[role="link"],[role="textbox"],[contenteditable="true"]';
-  const els = Array.from(document.querySelectorAll(selector));
+  const queryAllDeep = (root, sel) => {
+    const found = Array.from(root.querySelectorAll(sel));
+    const walk = root.querySelectorAll("*");
+    for (let i = 0; i < walk.length && found.length < maxNodes * 3; i++) {
+      const sr = walk[i].shadowRoot;
+      if (sr) found.push(...queryAllDeep(sr, sel));
+    }
+    return found;
+  };
+  const els = queryAllDeep(document, selector);
   const nodes = [];
   let idx = 0;
   for (const el of els) {
@@ -392,6 +401,82 @@ function pageFillFunc(target, value, clear, submit) {
   return { ok: true };
 }
 
+function pageHoverFunc(target) {
+  const sel = target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target;
+  const el = document.querySelector(sel);
+  if (!el) return { ok: false, error: `Element not found: ${target}` };
+  el.scrollIntoView({ block: "center", inline: "center" });
+  el.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false, cancelable: false }));
+  return { ok: true };
+}
+
+function pageSelectFunc(target, value) {
+  const sel = target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target;
+  const el = document.querySelector(sel);
+  if (!el || el.tagName !== "SELECT") return { ok: false, error: `<select> element not found: ${target}` };
+  const opts = Array.from(el.options || []);
+  const wanted = String(value);
+  const match =
+    opts.find((o) => o.value === wanted) ||
+    opts.find((o) => (o.textContent || "").trim() === wanted) ||
+    opts.find((o) => (o.textContent || "").trim().toLowerCase().includes(wanted.toLowerCase()));
+  if (!match) return { ok: false, error: `Option "${wanted}" not found in ${target}` };
+  el.value = match.value;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  return { ok: true, value: match.value, label: (match.textContent || "").trim() };
+}
+
+function pagePressFunc(key, target) {
+  const sel = target ? (target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target) : "";
+  const el = (sel ? document.querySelector(sel) : document.activeElement) || document.body;
+  if (el && typeof el.focus === "function" && el !== document.body) el.focus();
+  const init = { key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, bubbles: true, cancelable: true };
+  el.dispatchEvent(new KeyboardEvent("keydown", init));
+  el.dispatchEvent(new KeyboardEvent("keyup", init));
+  if (key === "Enter" && el && "form" in el && el.form && typeof el.form.requestSubmit === "function") {
+    el.form.requestSubmit();
+  }
+  return { ok: true };
+}
+
+function pageScrollFunc(direction, pixels, target) {
+  if (target) {
+    const sel = target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target;
+    const el = document.querySelector(sel);
+    if (!el) return { ok: false, error: `Element not found: ${target}` };
+    el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    return { ok: true, scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY) };
+  }
+  const dist = Number(pixels) > 0 ? Number(pixels) : Math.max(Math.round(window.innerHeight * 0.85), 600);
+  if (direction === "top") window.scrollTo({ top: 0, behavior: "instant" });
+  else if (direction === "bottom") window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+  else if (direction === "up") window.scrollBy({ top: -dist, behavior: "instant" });
+  else window.scrollBy({ top: dist, behavior: "instant" });
+  return { ok: true, scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY) };
+}
+
+async function pageWaitFunc(selector, text, urlIncludes, timeoutMs) {
+  const started = Date.now();
+  const limitMs = Math.min(Math.max(Number(timeoutMs) || 8000, 100), 30000);
+  const deadline = started + limitMs;
+  const check = () => {
+    if (selector && !document.querySelector(selector)) return false;
+    if (urlIncludes && !location.href.includes(urlIncludes)) return false;
+    if (text && !(document.body?.innerText || "").includes(text)) return false;
+    return true;
+  };
+  while (Date.now() < deadline) {
+    if (check()) {
+      return { matched: true, url: location.href, title: document.title, elapsedMs: Date.now() - started };
+    }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  return { matched: check(), url: location.href, title: document.title, elapsedMs: Date.now() - started };
+}
+
 async function pageFetchFunc(url, method, headers, body, credentials) {
   try {
     const res = await fetch(url, {
@@ -433,10 +518,29 @@ async function pageFetchFunc(url, method, headers, body, credentials) {
 }
 
 async function pageExtractFunc(spec) {
+  const queryAllDeep = (root, sel, cap = 200) => {
+    const direct = Array.from(root.querySelectorAll(sel));
+    if (direct.length > 0) return direct;
+    const found = [];
+    const walk = root.querySelectorAll("*");
+    for (let i = 0; i < walk.length && found.length < cap; i++) {
+      const sr = walk[i].shadowRoot;
+      if (sr) found.push(...queryAllDeep(sr, sel, cap - found.length));
+    }
+    return found;
+  };
+
+  const scrollSteps = Math.min(Math.max(Number(spec.scrollSteps || 0), 0), 10);
+  const scrollDelayMs = Math.min(Math.max(Number(spec.scrollDelayMs || 350), 50), 3000);
+  for (let s = 0; s < scrollSteps; s++) {
+    window.scrollBy({ top: Math.max(Math.round(window.innerHeight * 0.85), 650), behavior: "instant" });
+    await new Promise((r) => setTimeout(r, scrollDelayMs));
+  }
+
   const waitMs = Math.min(Math.max(Number(spec.waitTimeoutMs ?? 3500), 0), 15000);
   if (spec.waitForSelector && waitMs > 0) {
     const deadline = Date.now() + waitMs;
-    while (Date.now() < deadline && !document.querySelector(spec.waitForSelector)) {
+    while (Date.now() < deadline && queryAllDeep(document, spec.waitForSelector, 1).length === 0) {
       await new Promise((r) => setTimeout(r, 150));
     }
   }
@@ -448,7 +552,8 @@ async function pageExtractFunc(spec) {
   if (ac.loginSelector && document.querySelector(ac.loginSelector)) authRequired = true;
   if (ac.captchaSelector && document.querySelector(ac.captchaSelector)) captchaDetected = true;
 
-  const roots = Array.from(document.querySelectorAll(spec.rootSelector)).slice(0, Number(spec.limit || 20));
+  const maxLimit = Number(spec.limit || 20);
+  const roots = queryAllDeep(document, spec.rootSelector, maxLimit).slice(0, maxLimit);
   const normalizeLink = (rawVal) => {
     const trimmed = String(rawVal || "").trim();
     if (!trimmed || /^javascript:/i.test(trimmed)) return "";
@@ -704,6 +809,70 @@ async function handleRpc(method, params) {
       });
       if (!result || !result.ok) throw new Error(result?.error || "Fill failed");
       return { filled: true, target: String(params.target), engine: "extension" };
+    }
+
+    case "dom.hover": {
+      const tabId = Number(params.tabId);
+      const [{ result }] = await browser.scripting.executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: pageHoverFunc,
+        args: [String(params.target || "")],
+      });
+      if (!result || !result.ok) throw new Error(result?.error || "Hover failed");
+      return { hovered: true, target: String(params.target), engine: "extension" };
+    }
+
+    case "dom.select": {
+      const tabId = Number(params.tabId);
+      const [{ result }] = await browser.scripting.executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: pageSelectFunc,
+        args: [String(params.target || ""), String(params.value ?? "")],
+      });
+      if (!result || !result.ok) throw new Error(result?.error || "Select failed");
+      return { selected: true, value: String(result.value ?? ""), label: String(result.label ?? ""), engine: "extension" };
+    }
+
+    case "dom.press": {
+      const tabId = Number(params.tabId);
+      const [{ result }] = await browser.scripting.executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: pagePressFunc,
+        args: [String(params.key || ""), params.target ? String(params.target) : ""],
+      });
+      if (!result || !result.ok) throw new Error(result?.error || "Key press failed");
+      return { pressed: true, key: String(params.key || ""), engine: "extension" };
+    }
+
+    case "dom.scroll": {
+      const tabId = Number(params.tabId);
+      const [{ result }] = await browser.scripting.executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: pageScrollFunc,
+        args: [String(params.direction || "down"), params.pixels !== undefined ? Number(params.pixels) : 0, params.target ? String(params.target) : ""],
+      });
+      if (!result || !result.ok) throw new Error(result?.error || "Scroll failed");
+      return { scrolled: true, scrollX: Number(result.scrollX || 0), scrollY: Number(result.scrollY || 0), engine: "extension" };
+    }
+
+    case "dom.wait": {
+      const tabId = Number(params.tabId);
+      const [{ result }] = await browser.scripting.executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: pageWaitFunc,
+        args: [
+          params.selector ? String(params.selector) : "",
+          params.text ? String(params.text) : "",
+          params.urlIncludes ? String(params.urlIncludes) : "",
+          Number(params.timeoutMs || 8000),
+        ],
+      });
+      return { ...(result || { matched: false, url: "", title: "", elapsedMs: 0 }), engine: "extension" };
     }
 
     case "page.fetch": {

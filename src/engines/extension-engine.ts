@@ -20,11 +20,15 @@ import type {
   EngineBackend,
   EvalOptions,
   FillOptions,
+  HoverOptions,
   OpenTabOptions,
   PageFetchRequest,
   PageFetchResponse,
+  PressOptions,
   ScreenshotOptions,
+  ScrollOptions,
   SnapshotOptions,
+  WaitOptions,
 } from "./types.js";
 
 interface PendingRpc {
@@ -38,8 +42,19 @@ export class ExtensionEngine implements EngineBackend {
   private socket: WebSocket | null = null;
   private hello: ExtensionHello | null = null;
   private pending = new Map<string, PendingRpc>();
+  private heartbeatTimer: NodeJS.Timeout | null = null;
+  private awaitingPong = false;
+
+  private clearHeartbeat(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    this.awaitingPong = false;
+  }
 
   attach(socket: WebSocket, hello?: ExtensionHello): void {
+    this.clearHeartbeat();
     if (this.socket && this.socket !== socket) {
       try {
         this.socket.close(1000, "Superseded by newer TabPipe extension connection");
@@ -55,6 +70,32 @@ export class ExtensionEngine implements EngineBackend {
       capabilities: [...EXTENSION_CAPABILITIES],
       paused: false,
     };
+
+    socket.on("pong", () => {
+      if (this.socket === socket) {
+        this.awaitingPong = false;
+      }
+    });
+
+    // Periodic WS ping keeps Firefox MV3 Event Page active while connected and detects half-open drops
+    this.heartbeatTimer = setInterval(() => {
+      if (this.socket !== socket || socket.readyState !== 1) return;
+      if (this.awaitingPong) {
+        try {
+          socket.terminate();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      this.awaitingPong = true;
+      try {
+        socket.ping();
+      } catch {
+        // ignore
+      }
+    }, 20_000);
+    this.heartbeatTimer.unref();
 
     socket.on("message", (raw) => {
       try {
@@ -91,6 +132,7 @@ export class ExtensionEngine implements EngineBackend {
 
     socket.on("close", () => {
       if (this.socket === socket) {
+        this.clearHeartbeat();
         this.socket = null;
         this.hello = null;
       }
@@ -204,6 +246,32 @@ export class ExtensionEngine implements EngineBackend {
       clear: opts?.clear ?? true,
       submit: opts?.submit ?? false,
     });
+  }
+
+  hover(tabId: number | string, target: string, _opts?: HoverOptions): Promise<{ hovered: boolean; target: string; engine: "extension" }> {
+    return this.rpc("dom.hover", { tabId: Number(tabId), target });
+  }
+
+  select(tabId: number | string, target: string, value: string): Promise<{ selected: boolean; value: string; label: string; engine: "extension" }> {
+    return this.rpc("dom.select", { tabId: Number(tabId), target, value });
+  }
+
+  press(tabId: number | string, key: string, opts?: PressOptions): Promise<{ pressed: boolean; key: string; engine: "extension" }> {
+    return this.rpc("dom.press", { tabId: Number(tabId), key, target: opts?.target });
+  }
+
+  scroll(tabId: number | string, opts?: ScrollOptions): Promise<{ scrolled: boolean; scrollX: number; scrollY: number; engine: "extension" }> {
+    return this.rpc("dom.scroll", {
+      tabId: Number(tabId),
+      direction: opts?.direction ?? "down",
+      pixels: opts?.pixels,
+      target: opts?.target,
+    });
+  }
+
+  waitFor(tabId: number | string, opts: WaitOptions): Promise<{ matched: boolean; url: string; title: string; elapsedMs: number; engine: "extension" }> {
+    const timeoutMs = Math.min(Math.max(opts.timeoutMs ?? 8000, 100), 30000);
+    return this.rpc("dom.wait", { tabId: Number(tabId), ...opts, timeoutMs }, timeoutMs + 5000);
   }
 
   pageFetch(tabId: number | string, req: PageFetchRequest): Promise<PageFetchResponse> {

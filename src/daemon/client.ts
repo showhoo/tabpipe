@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getOrCreateAuthToken, resolveConfig, type TabPipeConfig } from "../shared/config.js";
+import { ensureDir, getOrCreateAuthToken, resolveConfig, type TabPipeConfig } from "../shared/config.js";
 import { TabPipeError } from "../shared/errors.js";
 import type { DaemonStatus, DomainPolicy, EnginePreference } from "../shared/protocol.js";
 
@@ -77,30 +78,62 @@ export class TabPipeClient {
     try {
       return await this.status();
     } catch {
-      // Spawn detached background daemon
+      // Spawn detached background daemon using an atomic lockfile so concurrent CLI/MCP calls never double-spawn
     }
-    const entry = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "entry.js");
-    const child = spawn(process.execPath, [entry], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-      env: {
-        ...process.env,
-        TABPIPE_HOME: this.config.homeDir,
-        TABPIPE_PORT: String(this.config.daemonPort),
-      },
-    });
-    child.unref();
 
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 150));
-      try {
-        return await this.status();
-      } catch {
-        // retry until ready
+    ensureDir(this.config.homeDir);
+    const lockPath = path.join(this.config.homeDir, "daemon.spawn.lock");
+    let acquiredLock = false;
+    try {
+      if (fs.existsSync(lockPath)) {
+        const stat = fs.statSync(lockPath);
+        if (Date.now() - stat.mtimeMs > 8000) {
+          fs.rmSync(lockPath, { force: true });
+        }
+      }
+      const fd = fs.openSync(lockPath, "wx", 0o600);
+      fs.writeFileSync(fd, `${process.pid}\n`);
+      fs.closeSync(fd);
+      acquiredLock = true;
+    } catch {
+      // Another process is already spawning the daemon; fall through and wait for readiness
+    }
+
+    try {
+      if (acquiredLock) {
+        const entry = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "entry.js");
+        const child = spawn(process.execPath, [entry], {
+          detached: true,
+          stdio: "ignore",
+          windowsHide: true,
+          env: {
+            ...process.env,
+            TABPIPE_HOME: this.config.homeDir,
+            TABPIPE_PORT: String(this.config.daemonPort),
+          },
+        });
+        child.unref();
+      }
+
+      const deadline = Date.now() + 5500;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 150));
+        try {
+          return await this.status();
+        } catch {
+          // retry until ready
+        }
+      }
+    } finally {
+      if (acquiredLock) {
+        try {
+          fs.rmSync(lockPath, { force: true });
+        } catch {
+          // ignore
+        }
       }
     }
+
     throw new TabPipeError("Timed out waiting for TabPipe daemon to start.", {
       code: "DAEMON_UNAVAILABLE",
       hint: "Run `tabpipe daemon start --foreground` to inspect startup logs.",

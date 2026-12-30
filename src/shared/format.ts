@@ -6,6 +6,16 @@ export function isOutputFormat(value: string): value is OutputFormat {
   return value === "table" || value === "json" || value === "ndjson" || value === "yaml" || value === "csv" || value === "md";
 }
 
+export function inferFormatFromPath(filePath: string): OutputFormat | null {
+  const lower = filePath.trim().toLowerCase();
+  if (lower.endsWith(".json")) return "json";
+  if (lower.endsWith(".ndjson") || lower.endsWith(".jsonl")) return "ndjson";
+  if (lower.endsWith(".yaml") || lower.endsWith(".yml")) return "yaml";
+  if (lower.endsWith(".csv")) return "csv";
+  if (lower.endsWith(".md") || lower.endsWith(".markdown")) return "md";
+  return null;
+}
+
 function cellString(value: unknown, maxLen = 96): string {
   if (value === null || value === undefined) return "";
   let s: string;
@@ -88,10 +98,15 @@ export function formatOutput(data: unknown, format: OutputFormat = "table", colu
   }
 
   if (format === "md") {
-    const esc = (v: unknown) => cellString(v, 140).replace(/\|/g, "\\|");
+    const mdCell = (v: unknown) => {
+      if (v === null || v === undefined) return "";
+      const raw = typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v);
+      const bounded = raw.length > 16000 ? `${raw.slice(0, 15999)}…` : raw;
+      return bounded.trim().replace(/\r?\n/g, "<br>").replace(/\|/g, "\\|");
+    };
     const header = `| ${cols.join(" | ")} |`;
     const sep = `| ${cols.map(() => "---").join(" | ")} |`;
-    const body = rows.map((r) => `| ${cols.map((c) => esc(r[c])).join(" | ")} |`);
+    const body = rows.map((r) => `| ${cols.map((c) => mdCell(r[c])).join(" | ")} |`);
     return [header, sep, ...body].join("\n");
   }
 

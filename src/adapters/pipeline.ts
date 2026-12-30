@@ -1,5 +1,5 @@
-import { TABPIPE_VERSION } from "../shared/config.js";
 import { TabPipeError } from "../shared/errors.js";
+import { fetchWithTimeout } from "../shared/http.js";
 import { evalExpression, resolveTemplate } from "./expr.js";
 import type { AdapterContext, AdapterSpec, PageSession, PipelineStep } from "./types.js";
 
@@ -23,14 +23,15 @@ async function fetchJsonOrText(
   }
 
   const ghToken = url.startsWith("https://api.github.com/") ? process.env.GITHUB_TOKEN?.trim() : undefined;
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     method: opts.method ?? "GET",
     headers: {
-      "User-Agent": `TabPipe/${TABPIPE_VERSION} (+https://isot.si/tabpipe/)`,
       ...(ghToken ? { Authorization: `Bearer ${ghToken}` } : {}),
       ...(opts.headers ?? {}),
     },
     body: opts.body,
+    timeoutMs: 15_000,
+    retries: 1,
   });
   const text = await res.text();
   if (!res.ok) {
@@ -56,7 +57,7 @@ export async function runPipeline(
     spec.browser === true ||
     spec.strategy === "extension" ||
     spec.strategy === "bidi" ||
-    steps.some((s) => "navigate" in s || "evaluate" in s || "extract" in s || ("fetch" in s && s.fetch.browser));
+    steps.some((s) => "navigate" in s || "wait" in s || "scroll" in s || "evaluate" in s || "extract" in s || ("fetch" in s && s.fetch.browser));
 
   const executeSteps = async (page?: PageSession): Promise<unknown> => {
     let data: unknown = undefined;
@@ -66,6 +67,24 @@ export async function runPipeline(
         if (!page) throw new TabPipeError("Pipeline step `navigate` requires a browser page.", { code: "EXECUTION_ERROR" });
         const url = String(resolveTemplate(step.navigate, { args: ctx.args, data }));
         await page.goto(url);
+        continue;
+      }
+
+      if ("wait" in step) {
+        if (!page) throw new TabPipeError("Pipeline step `wait` requires a browser page.", { code: "EXECUTION_ERROR" });
+        const waitCfg = typeof step.wait === "string"
+          ? { selector: String(resolveTemplate(step.wait, { args: ctx.args, data })) }
+          : (resolveTemplate(step.wait, { args: ctx.args, data }) as { selector?: string; text?: string; urlIncludes?: string; timeoutMs?: number });
+        await page.waitFor(waitCfg);
+        continue;
+      }
+
+      if ("scroll" in step) {
+        if (!page) throw new TabPipeError("Pipeline step `scroll` requires a browser page.", { code: "EXECUTION_ERROR" });
+        const scrollCfg = typeof step.scroll === "number"
+          ? { direction: "down" as const, pixels: step.scroll }
+          : (resolveTemplate(step.scroll, { args: ctx.args, data }) as { direction?: "down" | "up" | "top" | "bottom"; pixels?: number; target?: string });
+        await page.scroll(scrollCfg);
         continue;
       }
 
@@ -136,6 +155,7 @@ export async function runPipeline(
         }
         const extracted = await page.extract({
           rootSelector: step.extract.selector,
+          scrollSteps: step.extract.scrollSteps,
           limit: lim,
           fields,
         });

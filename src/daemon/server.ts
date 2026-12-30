@@ -16,6 +16,7 @@ import {
   type TabPipeConfig,
 } from "../shared/config.js";
 import { TabPipeError, toTabPipeError, ValidationError } from "../shared/errors.js";
+import { isAllowedExtensionOrigin, isAllowedLoopbackHostHeader } from "../shared/http.js";
 import type { DaemonStatus, DomExtractSpec, DomainPolicy, EnginePreference, TabLease } from "../shared/protocol.js";
 
 interface ActiveLeaseRecord {
@@ -28,11 +29,6 @@ export interface TabPipeDaemonOptions {
   config?: TabPipeConfig;
   bidiEndpoint?: string;
   writePidFile?: boolean;
-}
-
-function isAllowedExtensionOrigin(origin: string | undefined): boolean {
-  if (!origin) return true; // Non-browser clients / tests
-  return origin.startsWith("moz-extension://") || origin.startsWith("chrome-extension://");
 }
 
 async function readJsonBody(req: http.IncomingMessage, maxBytes = 4 * 1024 * 1024): Promise<Record<string, unknown>> {
@@ -135,6 +131,11 @@ export class TabPipeDaemon {
     const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
 
     server.on("upgrade", (req, socket, head) => {
+      if (!isAllowedLoopbackHostHeader(req.headers.host)) {
+        socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+        socket.destroy();
+        return;
+      }
       const url = new URL(req.url ?? "/", `http://${this.config.daemonHost}`);
       if (url.pathname !== "/ws/extension") {
         socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
@@ -221,19 +222,43 @@ export class TabPipeDaemon {
     }
   }
 
+  private async releaseTabIfLastLease(rec: ActiveLeaseRecord, keepTab = false): Promise<boolean> {
+    if (!rec.openedByLease) return false;
+    // Check if another active lease still references the same tabId
+    const remaining = [...this.leases.values()].find(
+      (other) => other.lease.engine === rec.lease.engine && String(other.lease.tabId) === String(rec.lease.tabId),
+    );
+    if (remaining) {
+      // Transfer ownership so the last remaining lease closes the tab when it finishes
+      if (!keepTab) {
+        remaining.openedByLease = true;
+      }
+      return false;
+    }
+    if (keepTab) return false;
+    await this.router.closeTab(rec.lease.tabId, rec.lease.engine).catch(() => {});
+    return true;
+  }
+
   private async reapExpiredLeases(): Promise<void> {
     const now = Date.now();
     for (const [id, rec] of this.leases) {
       if (rec.expiresAtMs <= now) {
         this.leases.delete(id);
-        if (rec.openedByLease) {
-          await this.router.closeTab(rec.lease.tabId, rec.lease.engine).catch(() => {});
-        }
+        await this.releaseTabIfLastLease(rec, false);
       }
     }
   }
 
   private async handleHttp(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    if (!isAllowedLoopbackHostHeader(req.headers.host)) {
+      sendJson(res, 403, { error: "FORBIDDEN", message: "Rejected non-loopback Host header (DNS rebinding guard)." });
+      return;
+    }
+    if (!isAllowedExtensionOrigin(req.headers.origin)) {
+      sendJson(res, 403, { error: "FORBIDDEN", message: "Cross-origin browser requests to TabPipe daemon are prohibited." });
+      return;
+    }
     const url = new URL(req.url ?? "/", `http://${this.config.daemonHost}`);
 
     // Public loopback-only one-time nonce-verified pairing landing page
@@ -487,6 +512,58 @@ export class TabPipeDaemon {
         }, pref);
         return { data: { filled: res.filled, target: res.target, tabId }, decision: res.decision };
       }
+      case "hover": {
+        const target = String(body.target ?? "");
+        if (!target) throw new ValidationError("Missing required parameter: target");
+        const tabId = await this.resolveDefaultTabId(body, pref);
+        const res = await this.router.hover(tabId, target, { trusted: Boolean(body.trusted) }, pref);
+        return { data: { hovered: res.hovered, target: res.target, tabId }, decision: res.decision };
+      }
+      case "select": {
+        const target = String(body.target ?? "");
+        if (!target) throw new ValidationError("Missing required parameter: target");
+        if (body.value === undefined) throw new ValidationError("Missing required parameter: value");
+        const tabId = await this.resolveDefaultTabId(body, pref);
+        const res = await this.router.select(tabId, target, String(body.value), pref);
+        return { data: { selected: res.selected, value: res.value, label: res.label, tabId }, decision: res.decision };
+      }
+      case "press": {
+        const key = String(body.key ?? "");
+        if (!key) throw new ValidationError("Missing required parameter: key");
+        const tabId = await this.resolveDefaultTabId(body, pref);
+        const res = await this.router.press(tabId, key, {
+          trusted: Boolean(body.trusted),
+          target: typeof body.target === "string" && body.target ? body.target : undefined,
+        }, pref);
+        return { data: { pressed: res.pressed, key: res.key, tabId }, decision: res.decision };
+      }
+      case "scroll": {
+        const tabId = await this.resolveDefaultTabId(body, pref);
+        const rawDir = String(body.direction ?? "down");
+        const direction = rawDir === "up" || rawDir === "top" || rawDir === "bottom" ? rawDir : "down";
+        const res = await this.router.scroll(tabId, {
+          direction,
+          pixels: typeof body.pixels === "number" ? body.pixels : undefined,
+          target: typeof body.target === "string" && body.target ? body.target : undefined,
+        }, pref);
+        return { data: { scrolled: res.scrolled, scrollX: res.scrollX, scrollY: res.scrollY, tabId }, decision: res.decision };
+      }
+      case "wait": {
+        const selector = typeof body.selector === "string" && body.selector ? body.selector : undefined;
+        const text = typeof body.text === "string" && body.text ? body.text : undefined;
+        const urlIncludes = typeof body.urlIncludes === "string" && body.urlIncludes ? body.urlIncludes : undefined;
+        if (!selector && !text && !urlIncludes) {
+          throw new ValidationError("wait requires at least one of: selector, text, or urlIncludes.");
+        }
+        const tabId = await this.resolveDefaultTabId(body, pref);
+        const res = await this.router.waitFor(tabId, {
+          selector,
+          text,
+          urlIncludes,
+          timeoutMs: typeof body.timeoutMs === "number" ? body.timeoutMs : undefined,
+        }, pref);
+        return { data: { matched: res.matched, url: res.url, title: res.title, elapsedMs: res.elapsedMs, tabId }, decision: res.decision };
+      }
       case "fetch": {
         const targetUrl = String(body.url ?? "");
         if (!targetUrl) throw new ValidationError("Missing required parameter: url");
@@ -579,10 +656,8 @@ export class TabPipeDaemon {
         const rec = this.leases.get(leaseId);
         if (!rec) return { data: { released: false, leaseId } };
         this.leases.delete(leaseId);
-        if (rec.openedByLease && body.keepTab !== true) {
-          await this.router.closeTab(rec.lease.tabId, rec.lease.engine).catch(() => {});
-        }
-        return { data: { released: true, leaseId, closedTab: rec.openedByLease && body.keepTab !== true } };
+        const closedTab = await this.releaseTabIfLastLease(rec, body.keepTab === true);
+        return { data: { released: true, leaseId, closedTab } };
       }
       default:
         throw new ValidationError(`Unsupported browser action "${action}".`);

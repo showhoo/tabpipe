@@ -1,4 +1,5 @@
 import { AuthRequiredError, TabPipeError } from "../../shared/errors.js";
+import { fetchWithTimeout } from "../../shared/http.js";
 import { defineAdapter, type AdapterSpec } from "../types.js";
 import { assertNoAuthOrCaptchaGate } from "./github.js";
 
@@ -137,9 +138,7 @@ export const MARKETING_ADAPTERS: AdapterSpec[] = [
     columns: ["rank", "name", "tagline", "maker", "published", "url"],
     run: async (ctx) => {
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 15), 1), 40);
-      const res = await fetch("https://www.producthunt.com/feed", {
-        headers: { "User-Agent": "TabPipe/0.2.0 (+https://isot.si/tabpipe/)" },
-      });
+      const res = await fetchWithTimeout("https://www.producthunt.com/feed");
       if (!res.ok) {
         throw new TabPipeError(`Product Hunt feed returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
       }
@@ -437,8 +436,10 @@ export const MARKETING_ADAPTERS: AdapterSpec[] = [
       const limit = Number(ctx.args.limit ?? 15);
       return ctx.withPage(`https://www.youtube.com/watch?v=${id}`, async (page) => {
         const res = await page.extract({
-          waitForSelector: "ytd-comment-thread-renderer, #comments",
-          waitTimeoutMs: 6000,
+          scrollSteps: 2,
+          scrollDelayMs: 450,
+          waitForSelector: "ytd-comment-thread-renderer",
+          waitTimeoutMs: 6500,
           rootSelector: "ytd-comment-thread-renderer",
           limit,
           fields: {
@@ -473,7 +474,7 @@ export const MARKETING_ADAPTERS: AdapterSpec[] = [
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 15), 1), 50);
       const qs = new URLSearchParams({ per_page: String(limit), top: String(top) });
       if (tag) qs.set("tag", tag);
-      const res = await fetch(`https://dev.to/api/articles?${qs.toString()}`);
+      const res = await fetchWithTimeout(`https://dev.to/api/articles?${qs.toString()}`);
       if (!res.ok) throw new TabPipeError(`dev.to API returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
       const items = (await res.json()) as Array<Record<string, unknown>>;
       return items.map((a) => ({
@@ -528,9 +529,7 @@ export const MARKETING_ADAPTERS: AdapterSpec[] = [
     run: async (ctx) => {
       const tag = encodeURIComponent(String(ctx.args.tag ?? "").trim());
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 15), 1), 30);
-      const res = await fetch(`https://medium.com/feed/tag/${tag}`, {
-        headers: { "User-Agent": "TabPipe/0.2.0 (+https://isot.si/tabpipe/)" },
-      });
+      const res = await fetchWithTimeout(`https://medium.com/feed/tag/${tag}`);
       if (!res.ok) throw new TabPipeError(`Medium RSS returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
       const items = parseRssItems(await res.text(), limit);
       return items.map((it, idx) => ({
@@ -587,7 +586,7 @@ export const MARKETING_ADAPTERS: AdapterSpec[] = [
     run: async (ctx) => {
       const actor = String(ctx.args.actor ?? "").replace(/^@/, "").trim();
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 15), 1), 50);
-      const res = await fetch(
+      const res = await fetchWithTimeout(
         `https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(actor)}&limit=${limit}`,
       );
       if (!res.ok) throw new TabPipeError(`Bluesky API returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });

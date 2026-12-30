@@ -18,12 +18,35 @@ import type {
   EngineBackend,
   EvalOptions,
   FillOptions,
+  HoverOptions,
   OpenTabOptions,
   PageFetchRequest,
   PageFetchResponse,
+  PressOptions,
   ScreenshotOptions,
+  ScrollOptions,
   SnapshotOptions,
+  WaitOptions,
 } from "./types.js";
+
+const BIDI_SPECIAL_KEYS: Record<string, string> = {
+  Enter: "\uE007",
+  Return: "\uE006",
+  Tab: "\uE004",
+  Backspace: "\uE003",
+  Delete: "\uE017",
+  Escape: "\uE00C",
+  Esc: "\uE00C",
+  Space: " ",
+  ArrowLeft: "\uE012",
+  ArrowUp: "\uE013",
+  ArrowRight: "\uE014",
+  ArrowDown: "\uE015",
+  PageUp: "\uE00E",
+  PageDown: "\uE00F",
+  End: "\uE010",
+  Home: "\uE011",
+};
 
 interface PendingBidiCall {
   resolve: (value: unknown) => void;
@@ -367,11 +390,28 @@ export class BidiEngine implements EngineBackend {
   async extract(tabId: number | string, spec: DomExtractSpec): Promise<DomExtractResult> {
     const context = await this.resolveContextId(tabId);
     const waitMs = Math.min(Math.max(spec.waitTimeoutMs ?? 3500, 0), 15000);
+    const scrollSteps = Math.min(Math.max(spec.scrollSteps ?? 0, 0), 10);
+    const scrollDelayMs = Math.min(Math.max(spec.scrollDelayMs ?? 350, 50), 3000);
     const expr = `(async () => {
       const spec = ${JSON.stringify(spec)};
+      const queryAllDeep = (root, sel, cap = 200) => {
+        const direct = Array.from(root.querySelectorAll(sel));
+        if (direct.length > 0) return direct;
+        const found = [];
+        const walk = root.querySelectorAll('*');
+        for (let i = 0; i < walk.length && found.length < cap; i++) {
+          const sr = walk[i].shadowRoot;
+          if (sr) found.push(...queryAllDeep(sr, sel, cap - found.length));
+        }
+        return found;
+      };
+      for (let s = 0; s < ${scrollSteps}; s++) {
+        window.scrollBy({ top: Math.max(Math.round(window.innerHeight * 0.85), 650), behavior: 'instant' });
+        await new Promise((r) => setTimeout(r, ${scrollDelayMs}));
+      }
       if (spec.waitForSelector && ${waitMs} > 0) {
         const deadline = Date.now() + ${waitMs};
-        while (Date.now() < deadline && !document.querySelector(spec.waitForSelector)) {
+        while (Date.now() < deadline && queryAllDeep(document, spec.waitForSelector, 1).length === 0) {
           await new Promise((r) => setTimeout(r, 150));
         }
       }
@@ -382,7 +422,8 @@ export class BidiEngine implements EngineBackend {
       if (ac.loginUrlPattern && new RegExp(ac.loginUrlPattern, 'i').test(href)) authRequired = true;
       if (ac.loginSelector && document.querySelector(ac.loginSelector)) authRequired = true;
       if (ac.captchaSelector && document.querySelector(ac.captchaSelector)) captchaDetected = true;
-      const roots = Array.from(document.querySelectorAll(spec.rootSelector)).slice(0, spec.limit || 20);
+      const maxLim = spec.limit || 20;
+      const roots = queryAllDeep(document, spec.rootSelector, maxLim).slice(0, maxLim);
       const normalizeLink = (rawVal) => {
         const trimmed = String(rawVal || '').trim();
         if (!trimmed || /^javascript:/i.test(trimmed)) return '';
@@ -533,6 +574,154 @@ export class BidiEngine implements EngineBackend {
       });
     }
     return { filled: true, target, engine: "bidi" };
+  }
+
+  async hover(tabId: number | string, target: string, opts?: HoverOptions): Promise<{ hovered: boolean; target: string; engine: "bidi" }> {
+    const context = await this.resolveContextId(tabId);
+    const selector = target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target;
+    const box = (await this.evaluate(
+      context,
+      `(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return null;
+        el.scrollIntoView({ block: 'center', inline: 'center' });
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      })()`,
+    )) as { x: number; y: number } | null;
+
+    if (!box) {
+      throw new TabPipeError(`Element not found for hover target "${target}"`, { code: "EXECUTION_ERROR" });
+    }
+    if (opts?.trusted !== false) {
+      await this.send("input.performActions", {
+        context,
+        actions: [
+          {
+            type: "pointer",
+            id: "tabpipe-mouse",
+            parameters: { pointerType: "mouse" },
+            actions: [{ type: "pointerMove", x: box.x, y: box.y, origin: "viewport" }],
+          },
+        ],
+      });
+    } else {
+      await this.evaluate(
+        context,
+        `(() => {
+          const el = document.querySelector(${JSON.stringify(selector)});
+          el?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        })()`,
+      );
+    }
+    return { hovered: true, target, engine: "bidi" };
+  }
+
+  async select(tabId: number | string, target: string, value: string): Promise<{ selected: boolean; value: string; label: string; engine: "bidi" }> {
+    const context = await this.resolveContextId(tabId);
+    const selector = target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target;
+    const res = (await this.evaluate(
+      context,
+      `(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el || el.tagName !== 'SELECT') return { ok: false, error: '<select> element not found' };
+        const opts = Array.from(el.options || []);
+        const wanted = ${JSON.stringify(String(value))};
+        const match =
+          opts.find((o) => o.value === wanted) ||
+          opts.find((o) => (o.textContent || '').trim() === wanted) ||
+          opts.find((o) => (o.textContent || '').trim().toLowerCase().includes(wanted.toLowerCase()));
+        if (!match) return { ok: false, error: 'Option not found: ' + wanted };
+        el.value = match.value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return { ok: true, value: match.value, label: (match.textContent || '').trim() };
+      })()`,
+    )) as { ok: boolean; value?: string; label?: string; error?: string };
+    if (!res.ok) {
+      throw new TabPipeError(res.error ?? `Select failed on ${target}`, { code: "EXECUTION_ERROR" });
+    }
+    return { selected: true, value: res.value ?? "", label: res.label ?? "", engine: "bidi" };
+  }
+
+  async press(tabId: number | string, key: string, opts?: PressOptions): Promise<{ pressed: boolean; key: string; engine: "bidi" }> {
+    const context = await this.resolveContextId(tabId);
+    if (opts?.target) {
+      await this.click(context, opts.target, { trusted: opts.trusted !== false });
+    }
+    const mapped = BIDI_SPECIAL_KEYS[key] ?? key;
+    await this.send("input.performActions", {
+      context,
+      actions: [
+        {
+          type: "key",
+          id: "tabpipe-kb",
+          actions: [
+            { type: "keyDown", value: mapped },
+            { type: "keyUp", value: mapped },
+          ],
+        },
+      ],
+    });
+    return { pressed: true, key, engine: "bidi" };
+  }
+
+  async scroll(tabId: number | string, opts?: ScrollOptions): Promise<{ scrolled: boolean; scrollX: number; scrollY: number; engine: "bidi" }> {
+    const context = await this.resolveContextId(tabId);
+    const target = opts?.target ?? "";
+    const sel = target ? (target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target) : "";
+    const direction = opts?.direction ?? "down";
+    const pixels = opts?.pixels ?? 0;
+    const pos = (await this.evaluate(
+      context,
+      `(() => {
+        if (${JSON.stringify(sel)}) {
+          const el = document.querySelector(${JSON.stringify(sel)});
+          if (!el) return null;
+          el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+          return { scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY) };
+        }
+        const dist = ${pixels} > 0 ? ${pixels} : Math.max(Math.round(window.innerHeight * 0.85), 600);
+        const dir = ${JSON.stringify(direction)};
+        if (dir === 'top') window.scrollTo({ top: 0, behavior: 'instant' });
+        else if (dir === 'bottom') window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+        else if (dir === 'up') window.scrollBy({ top: -dist, behavior: 'instant' });
+        else window.scrollBy({ top: dist, behavior: 'instant' });
+        return { scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY) };
+      })()`,
+    )) as { scrollX: number; scrollY: number } | null;
+    if (!pos) {
+      throw new TabPipeError(`Scroll target not found: "${target}"`, { code: "EXECUTION_ERROR" });
+    }
+    return { scrolled: true, scrollX: pos.scrollX, scrollY: pos.scrollY, engine: "bidi" };
+  }
+
+  async waitFor(tabId: number | string, opts: WaitOptions): Promise<{ matched: boolean; url: string; title: string; elapsedMs: number; engine: "bidi" }> {
+    const context = await this.resolveContextId(tabId);
+    const timeoutMs = Math.min(Math.max(opts.timeoutMs ?? 8000, 100), 30000);
+    const res = (await this.evalInContext(
+      context,
+      `(async () => {
+        const started = Date.now();
+        const deadline = started + ${timeoutMs};
+        const selector = ${JSON.stringify(opts.selector ?? "")};
+        const text = ${JSON.stringify(opts.text ?? "")};
+        const urlIncludes = ${JSON.stringify(opts.urlIncludes ?? "")};
+        const check = () => {
+          if (selector && !document.querySelector(selector)) return false;
+          if (urlIncludes && !location.href.includes(urlIncludes)) return false;
+          if (text && !(document.body?.innerText || '').includes(text)) return false;
+          return true;
+        };
+        while (Date.now() < deadline) {
+          if (check()) return { matched: true, url: location.href, title: document.title, elapsedMs: Date.now() - started };
+          await new Promise((r) => setTimeout(r, 120));
+        }
+        return { matched: check(), url: location.href, title: document.title, elapsedMs: Date.now() - started };
+      })()`,
+      { timeoutMs: timeoutMs + 5000 },
+    )) as { matched: boolean; url: string; title: string; elapsedMs: number };
+    return { ...res, engine: "bidi" };
   }
 
   async pageFetch(tabId: number | string, req: PageFetchRequest): Promise<PageFetchResponse> {

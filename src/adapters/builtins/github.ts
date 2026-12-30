@@ -1,4 +1,5 @@
 import { AuthRequiredError, TabPipeError } from "../../shared/errors.js";
+import { fetchWithTimeout } from "../../shared/http.js";
 import type { DomExtractResult } from "../../shared/protocol.js";
 import { defineAdapter, type AdapterSpec } from "../types.js";
 import { decodeHtmlEntities } from "./marketing.js";
@@ -242,7 +243,7 @@ export const GITHUB_ADAPTERS: AdapterSpec[] = [
       const since = encodeURIComponent(String(ctx.args.since ?? "daily"));
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 15), 1), 30);
       const pathPart = lang ? `/trending/${encodeURIComponent(lang)}` : "/trending";
-      const res = await fetch(`https://github.com${pathPart}?since=${since}`, {
+      const res = await fetchWithTimeout(`https://github.com${pathPart}?since=${since}`, {
         headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:142.0) Gecko/20100101 Firefox/142.0" },
       });
       if (!res.ok) throw new TabPipeError(`GitHub Trending returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });

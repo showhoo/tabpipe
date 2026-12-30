@@ -95,9 +95,11 @@ node dist/cli/main.js doctor
    ```bash
    tabpipe browser tabs
    tabpipe browser snapshot
+   tabpipe browser wait ".loaded" --timeout 5000
+   tabpipe browser select "#country" "Germany"
    tabpipe page meta
-   tabpipe page tables --format csv
-   tabpipe github notifications
+   tabpipe page tables --out specs.csv
+   tabpipe chatgpt export --out conversation.md
    ```
 
 ## Unlock Engine 2 (WebDriver BiDi — Optional)
@@ -106,6 +108,8 @@ Launch Firefox with `--remote-debugging-port 9223` (or set `TABPIPE_BIDI_URL=ws:
 
 ```bash
 tabpipe browser click @e3 --trusted
+tabpipe browser press Enter --trusted
+tabpipe browser hover @e2 --trusted
 tabpipe browser screenshot --full-page --out full.png
 tabpipe browser upload "input[type=file]" ./report.pdf
 ```

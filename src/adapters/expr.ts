@@ -44,7 +44,20 @@ function tokenize(src: string): Token[] {
     }
     if (/[0-9]/.test(ch)) {
       let num = "";
-      while (i < src.length && /[0-9.]/.test(src[i]!)) num += src[i++];
+      let hasDot = false;
+      while (i < src.length) {
+        const c = src[i]!;
+        if (/[0-9]/.test(c)) {
+          num += c;
+          i++;
+        } else if (c === "." && !hasDot && /[0-9]/.test(src[i + 1] ?? "")) {
+          hasDot = true;
+          num += c;
+          i++;
+        } else {
+          break;
+        }
+      }
       tokens.push({ type: "num", value: num });
       continue;
     }
@@ -52,6 +65,16 @@ function tokenize(src: string): Token[] {
       let id = "";
       while (i < src.length && /[a-zA-Z0-9_$]/.test(src[i]!)) id += src[i++];
       tokens.push({ type: "id", value: id });
+      continue;
+    }
+    if (src.slice(i, i + 3) === "?.[") {
+      tokens.push({ type: "punc", value: "?.[" });
+      i += 3;
+      continue;
+    }
+    if (src.slice(i, i + 2) === "?.") {
+      tokens.push({ type: "punc", value: "?." });
+      i += 2;
       continue;
     }
     const three = src.slice(i, i + 3);
@@ -239,19 +262,31 @@ class Parser {
     let obj = this.parsePrimary();
     let parent: unknown = undefined;
     while (true) {
-      if (this.match("punc", ".")) {
+      const isDot = this.match("punc", ".");
+      const isOptDot = !isDot && this.match("punc", "?.");
+      if (isDot || isOptDot) {
         const prop = this.next();
         if (prop.type !== "id") throw new Error(`Expected property name after '.', got "${prop.value}"`);
         if (BLOCKED_PROPS.has(prop.value)) throw new Error(`Blocked property access: ${prop.value}`);
-        parent = obj;
-        obj = obj !== null && obj !== undefined ? (obj as Record<string, unknown>)[prop.value] : undefined;
-      } else if (this.match("punc", "[")) {
+        if (obj === null || obj === undefined) {
+          parent = undefined;
+          obj = undefined;
+        } else {
+          parent = obj;
+          obj = (obj as Record<string, unknown>)[prop.value];
+        }
+      } else if (this.match("punc", "[") || this.match("punc", "?.[")) {
         const idx = this.parseTernary();
         if (!this.match("punc", "]")) throw new Error("Expected ']'");
         const key = String(idx);
         if (BLOCKED_PROPS.has(key)) throw new Error(`Blocked property access: ${key}`);
-        parent = obj;
-        obj = obj !== null && obj !== undefined ? (obj as Record<string, unknown>)[key] : undefined;
+        if (obj === null || obj === undefined) {
+          parent = undefined;
+          obj = undefined;
+        } else {
+          parent = obj;
+          obj = (obj as Record<string, unknown>)[key];
+        }
       } else if (this.match("punc", "(")) {
         const args: unknown[] = [];
         if (!this.match("punc", ")")) {
@@ -303,6 +338,16 @@ class Parser {
       const inner = this.parseTernary();
       if (!this.match("punc", ")")) throw new Error("Expected ')'");
       return inner;
+    }
+    if (t.type === "punc" && t.value === "[") {
+      const arr: unknown[] = [];
+      if (!this.match("punc", "]")) {
+        do {
+          arr.push(this.parseTernary());
+        } while (this.match("punc", ","));
+        if (!this.match("punc", "]")) throw new Error("Expected ']'");
+      }
+      return arr;
     }
     throw new Error(`Unexpected token "${t.value}"`);
   }

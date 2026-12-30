@@ -1,4 +1,5 @@
 import { AuthRequiredError, TabPipeError } from "../../shared/errors.js";
+import { fetchWithTimeout } from "../../shared/http.js";
 import { defineAdapter, type AdapterSpec } from "../types.js";
 import { assertNoAuthOrCaptchaGate } from "./github.js";
 
@@ -20,7 +21,7 @@ export const BILIBILI_ADAPTERS: AdapterSpec[] = [
     columns: ["rank", "bvid", "title", "up", "views", "danmaku", "likes", "url"],
     run: async (ctx) => {
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 15), 1), 50);
-      const res = await fetch(`https://api.bilibili.com/x/web-interface/popular?ps=${limit}&pn=1`, { headers: BILI_HEADERS });
+      const res = await fetchWithTimeout(`https://api.bilibili.com/x/web-interface/popular?ps=${limit}&pn=1`, { headers: BILI_HEADERS });
       const payload = (await res.json()) as { code?: number; message?: string; data?: { list?: Array<Record<string, unknown>> } };
       if (payload.code !== 0) {
         throw new TabPipeError(`Bilibili API error (${payload.code}): ${payload.message ?? "unknown"}`, {
@@ -56,7 +57,7 @@ export const BILIBILI_ADAPTERS: AdapterSpec[] = [
     columns: ["bvid", "title", "up", "views", "likes", "coins", "favorites", "shares", "replies", "url"],
     run: async (ctx) => {
       const bvid = String(ctx.args.bvid ?? "").trim();
-      const res = await fetch(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, { headers: BILI_HEADERS });
+      const res = await fetchWithTimeout(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, { headers: BILI_HEADERS });
       const payload = (await res.json()) as { code?: number; message?: string; data?: Record<string, unknown> };
       if (payload.code !== 0 || !payload.data) {
         throw new TabPipeError(`Bilibili video lookup failed (${payload.code}): ${payload.message ?? "not found"}`, {

@@ -17,7 +17,7 @@ import {
   TABPIPE_VERSION,
 } from "../shared/config.js";
 import { toTabPipeError, ValidationError } from "../shared/errors.js";
-import { formatOutput, isOutputFormat, type OutputFormat } from "../shared/format.js";
+import { formatOutput, inferFormatFromPath, isOutputFormat, type OutputFormat } from "../shared/format.js";
 import type { EnginePreference } from "../shared/protocol.js";
 
 interface ParsedArgv {
@@ -37,6 +37,7 @@ const BOOLEAN_FLAGS = new Set([
   "foreground",
   "no-open",
   "print-only",
+  "yes",
 ]);
 
 export function parseArgv(argv: string[]): ParsedArgv {
@@ -73,7 +74,7 @@ export function parseArgv(argv: string[]): ParsedArgv {
       }
     } else if (cur.startsWith("-") && cur.length === 2) {
       const short = cur.slice(1);
-      const map: Record<string, string> = { f: "format", e: "engine", n: "limit", h: "help", v: "version", o: "out" };
+      const map: Record<string, string> = { f: "format", e: "engine", n: "limit", h: "help", v: "version", o: "out", y: "yes" };
       const key = map[short] ?? short;
       const next = argv[i + 1];
       if (!BOOLEAN_FLAGS.has(key) && next !== undefined && !next.startsWith("-")) {
@@ -126,7 +127,7 @@ function printHelp(): void {
   process.stdout.write(`TabPipe (页流) v${TABPIPE_VERSION} — Pipe logged-in Firefox tabs into your CLI & AI agents
 
 Usage:
-  tabpipe <site> <command> [args] [--format table|json|ndjson|yaml|csv|md] [--engine auto|extension|bidi]
+  tabpipe <site> <command> [args] [--format table|json|ndjson|yaml|csv|md] [--out <file>] [--engine auto|extension|bidi]
   tabpipe browser <action> [args]
   tabpipe adapters <list|search|info|run> [...]
   tabpipe daemon <start|stop|status|token>
@@ -137,11 +138,16 @@ Usage:
 
 Browser Actions (Dual-Engine Adaptive):
   tabpipe browser tabs                         List open tabs (Engine 1 default)
-  tabpipe browser open <url>                   Open a new tab
+  tabpipe browser open <url> [--active]        Open a new tab
   tabpipe browser navigate <url> [--tab-id N]  Navigate active or specified tab
-  tabpipe browser snapshot [--tab-id N]        Extract interactive @e1/@e2 ref tree
+  tabpipe browser snapshot [--tab-id N]        Extract interactive @e1/@e2 ref tree (incl. open Shadow DOM)
   tabpipe browser click <ref|sel> [--trusted]  Click (--trusted auto-upgrades to BiDi)
   tabpipe browser fill <ref|sel> <val>         Fill input (--trusted for BiDi keystrokes)
+  tabpipe browser hover <ref|sel> [--trusted]  Hover element / trigger dropdowns
+  tabpipe browser select <ref|sel> <val>       Select <option> by value or visible label
+  tabpipe browser press <key> [--trusted]      Press key (Enter, Escape, Tab, ArrowDown...)
+  tabpipe browser scroll [down|up|top|bottom]  Scroll viewport or --target <sel> into view
+  tabpipe browser wait [selector] [--text T]   Wait for selector, --text, or --url
   tabpipe browser eval <js> [--world MAIN]     Evaluate JS in logged-in page context
   tabpipe browser fetch <url>                  Authenticated fetch inside page origin
   tabpipe browser cookies <url>                Read cookies for URL
@@ -161,11 +167,29 @@ Homepage: https://isot.si/tabpipe/
 
 function resolveFormat(flags: Record<string, string | boolean>): OutputFormat {
   if (flags.json === true) return "json";
-  const raw = typeof flags.format === "string" ? flags.format.toLowerCase() : "table";
-  if (!isOutputFormat(raw)) {
-    throw new ValidationError(`Unsupported --format "${raw}". Expected: table, json, ndjson, yaml, csv, md.`);
+  if (typeof flags.format === "string") {
+    const raw = flags.format.toLowerCase();
+    if (!isOutputFormat(raw)) {
+      throw new ValidationError(`Unsupported --format "${raw}". Expected: table, json, ndjson, yaml, csv, md.`);
+    }
+    return raw;
   }
-  return raw;
+  if (typeof flags.out === "string") {
+    const inferred = inferFormatFromPath(flags.out);
+    if (inferred) return inferred;
+  }
+  return "table";
+}
+
+function emitOutput(rendered: string, outFlag: string | boolean | undefined): void {
+  if (typeof outFlag === "string" && outFlag.trim()) {
+    const outPath = path.resolve(outFlag.trim());
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, `${rendered}\n`, "utf8");
+    process.stdout.write(`Saved output -> ${outPath}\n`);
+    return;
+  }
+  process.stdout.write(`${rendered}\n`);
 }
 
 function resolveEngine(flags: Record<string, string | boolean>): EnginePreference {
@@ -389,7 +413,57 @@ async function runCli(argv: string[]): Promise<void> {
       const value = positionals[3];
       if (!target || value === undefined) throw new ValidationError("Usage: tabpipe browser fill <@ref|selector> <value> [--trusted]");
       const res = await client.browser("fill", { tabId, target, value, trusted: flags.trusted === true, submit: flags.submit === true }, enginePref);
-      process.stdout.write(`${formatOutput(res, format === "table" ? "yaml" : format)}\n`);
+      emitOutput(formatOutput(res, format === "table" ? "yaml" : format), flags.out);
+      return;
+    }
+    if (action === "hover") {
+      const target = positionals[2];
+      if (!target) throw new ValidationError("Usage: tabpipe browser hover <@ref|selector> [--trusted]");
+      const res = await client.browser("hover", { tabId, target, trusted: flags.trusted === true }, enginePref);
+      emitOutput(formatOutput(res, format === "table" ? "yaml" : format), flags.out);
+      return;
+    }
+    if (action === "select") {
+      const target = positionals[2];
+      const value = positionals[3];
+      if (!target || value === undefined) throw new ValidationError("Usage: tabpipe browser select <@ref|selector> <value>");
+      const res = await client.browser("select", { tabId, target, value }, enginePref);
+      emitOutput(formatOutput(res, format === "table" ? "yaml" : format), flags.out);
+      return;
+    }
+    if (action === "press") {
+      const key = positionals[2];
+      if (!key) throw new ValidationError("Usage: tabpipe browser press <key> [--target <sel>] [--trusted]");
+      const res = await client.browser(
+        "press",
+        {
+          tabId,
+          key,
+          trusted: flags.trusted === true,
+          target: typeof flags.target === "string" ? flags.target : positionals[3],
+        },
+        enginePref,
+      );
+      emitOutput(formatOutput(res, format === "table" ? "yaml" : format), flags.out);
+      return;
+    }
+    if (action === "scroll") {
+      const arg = positionals[2];
+      const isDir = arg === "down" || arg === "up" || arg === "top" || arg === "bottom";
+      const direction = isDir ? arg : "down";
+      const target = typeof flags.target === "string" ? flags.target : (!isDir && arg ? arg : undefined);
+      const pixels = flags.px !== undefined ? Number(flags.px) : flags.pixels !== undefined ? Number(flags.pixels) : undefined;
+      const res = await client.browser("scroll", { tabId, direction, pixels, target }, enginePref);
+      emitOutput(formatOutput(res, format === "table" ? "yaml" : format), flags.out);
+      return;
+    }
+    if (action === "wait") {
+      const selector = typeof flags.selector === "string" ? flags.selector : positionals[2];
+      const text = typeof flags.text === "string" ? flags.text : undefined;
+      const urlIncludes = typeof flags.url === "string" ? flags.url : undefined;
+      const timeoutMs = flags.timeout !== undefined ? Number(flags.timeout) : undefined;
+      const res = await client.browser("wait", { tabId, selector, text, urlIncludes, timeoutMs }, enginePref);
+      emitOutput(formatOutput(res, format === "table" ? "yaml" : format), flags.out);
       return;
     }
     if (action === "eval") {
@@ -485,8 +559,10 @@ async function runCli(argv: string[]): Promise<void> {
         loaded = list[0];
       }
       if (!loaded) throw new ValidationError(`No adapter exported from "${file}".`);
-      const { spec, data } = await registry.execute(loaded.site, loaded.name, flags, client, enginePref);
-      process.stdout.write(`${formatOutput(data, format, spec.columns)}\n`);
+      const { spec, data } = await registry.execute(loaded.site, loaded.name, flags, client, enginePref, {
+        confirmWrite: flags.yes === true,
+      });
+      emitOutput(formatOutput(data, format, spec.columns), flags.out);
       return;
     }
     throw new ValidationError(`Unknown adapters subcommand "${sub}". Use: list, search, info, run.`);
@@ -498,7 +574,7 @@ async function runCli(argv: string[]): Promise<void> {
   if (!command) {
     const matches = registry.list().filter((a) => a.site.toLowerCase() === site.toLowerCase());
     if (matches.length > 0) {
-      process.stdout.write(`${formatOutput(matches.map((m) => ({ command: m.name, strategy: m.strategy, description: m.description })), format)}\n`);
+      emitOutput(formatOutput(matches.map((m) => ({ command: m.name, strategy: m.strategy, description: m.description })), format), flags.out);
       return;
     }
     throw new ValidationError(`Missing command for site "${site}". Run \`tabpipe adapters list\`.`);
@@ -516,8 +592,10 @@ async function runCli(argv: string[]): Promise<void> {
     });
   }
 
-  const { spec: ranSpec, data } = await registry.execute(site, command, rawArgs, client, enginePref);
-  process.stdout.write(`${formatOutput(data, format, ranSpec.columns)}\n`);
+  const { spec: ranSpec, data } = await registry.execute(site, command, rawArgs, client, enginePref, {
+    confirmWrite: flags.yes === true,
+  });
+  emitOutput(formatOutput(data, format, ranSpec.columns), flags.out);
 }
 
 const isMainModule = (() => {

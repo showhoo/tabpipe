@@ -1,4 +1,5 @@
 import { TabPipeError } from "../../shared/errors.js";
+import { fetchWithTimeout } from "../../shared/http.js";
 import type { DomExtractResult, DomExtractSpec } from "../../shared/protocol.js";
 import { defineAdapter, type AdapterContext, type AdapterSpec } from "../types.js";
 import { assertNoAuthOrCaptchaGate } from "./github.js";
@@ -427,7 +428,7 @@ export const AI_AND_KNOWLEDGE_ADAPTERS: AdapterSpec[] = [
     columns: ["rank", "word", "category", "raw_hot", "url"],
     run: async (ctx) => {
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 25), 1), 50);
-      const res = await fetch("https://weibo.com/ajax/side/hotSearch", {
+      const res = await fetchWithTimeout("https://weibo.com/ajax/side/hotSearch", {
         headers: {
           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:142.0) Gecko/20100101 Firefox/142.0",
           Accept: "application/json",
@@ -571,7 +572,7 @@ export const AI_AND_KNOWLEDGE_ADAPTERS: AdapterSpec[] = [
     run: async (ctx) => {
       const kw = encodeURIComponent(String(ctx.args.keyword ?? "").trim());
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 15), 1), 30);
-      const res = await fetch(`https://weread.qq.com/web/search/global?keyword=${kw}&maxIdx=0&count=${limit}`, {
+      const res = await fetchWithTimeout(`https://weread.qq.com/web/search/global?keyword=${kw}&maxIdx=0&count=${limit}`, {
         headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:142.0) Gecko/20100101 Firefox/142.0" },
       });
       if (!res.ok) throw new TabPipeError(`WeRead API returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
@@ -631,9 +632,7 @@ export const AI_AND_KNOWLEDGE_ADAPTERS: AdapterSpec[] = [
     columns: ["rank", "title", "author", "views", "diggs", "comments", "url"],
     run: async (ctx) => {
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 15), 1), 50);
-      const res = await fetch("https://api.juejin.cn/content_api/v1/content/article_rank?category_id=1&type=hot", {
-        headers: { "User-Agent": "TabPipe/0.2.0 (+https://isot.si/tabpipe/)" },
-      });
+      const res = await fetchWithTimeout("https://api.juejin.cn/content_api/v1/content/article_rank?category_id=1&type=hot");
       if (!res.ok) throw new TabPipeError(`Juejin API returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
       const payload = (await res.json()) as {
         data?: Array<{

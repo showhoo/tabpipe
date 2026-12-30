@@ -138,9 +138,16 @@ export class AdapterRegistry {
     rawArgs: Record<string, unknown>,
     client: TabPipeClient,
     enginePref: EnginePreference = "auto",
+    options?: { confirmWrite?: boolean },
   ): Promise<{ spec: AdapterSpec; data: unknown }> {
     const spec = this.get(site, name);
     if (!spec) throw new AdapterNotFoundError(site, name);
+    if (spec.access === "write" && !options?.confirmWrite && process.env.TABPIPE_ALLOW_WRITE !== "1") {
+      throw new ValidationError(
+        `Adapter "${spec.site} ${spec.name}" performs state-changing actions (access="write").`,
+        "Pass `--yes` (CLI) or `confirmWrite: true` (MCP) to authorize write execution.",
+      );
+    }
     const args = this.coerceArgs(spec.args, rawArgs);
     const effectiveEngine: EnginePreference =
       enginePref !== "auto" ? enginePref : spec.strategy === "bidi" ? "bidi" : spec.strategy === "extension" ? "extension" : "auto";
@@ -167,6 +174,11 @@ export class AdapterRegistry {
           snapshot: async (opts) => (await client.browser("snapshot", { tabId: lease.tabId, ...opts }, effectiveEngine)).data,
           click: async (target, opts) => (await client.browser("click", { tabId: lease.tabId, target, ...opts }, effectiveEngine)).data,
           fill: async (target, value, opts) => (await client.browser("fill", { tabId: lease.tabId, target, value, ...opts }, effectiveEngine)).data,
+          hover: async (target, opts) => (await client.browser("hover", { tabId: lease.tabId, target, ...opts }, effectiveEngine)).data,
+          select: async (target, value) => (await client.browser("select", { tabId: lease.tabId, target, value }, effectiveEngine)).data,
+          press: async (key, opts) => (await client.browser("press", { tabId: lease.tabId, key, ...opts }, effectiveEngine)).data,
+          scroll: async (opts) => (await client.browser("scroll", { tabId: lease.tabId, ...opts }, effectiveEngine)).data,
+          waitFor: async (opts) => (await client.browser("wait", { tabId: lease.tabId, ...opts }, effectiveEngine)).data,
           fetch: async (u, opts) =>
             (await client.browser<{ ok: boolean; status: number; body: string; json?: unknown }>("fetch", { tabId: lease.tabId, url: u, ...opts }, effectiveEngine)).data,
           cookies: async (u) => (await client.browser("cookies", { url: u ?? url }, effectiveEngine)).data,

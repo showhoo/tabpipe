@@ -16,8 +16,10 @@ export interface ArgSpec {
 export type PipelineStep =
   | { fetch: { url: string; method?: string; headers?: Record<string, string>; body?: string; browser?: boolean; credentials?: "include" | "same-origin" | "omit" } }
   | { navigate: string }
+  | { wait: { selector?: string; text?: string; urlIncludes?: string; timeoutMs?: number } | string }
+  | { scroll: { direction?: "down" | "up" | "top" | "bottom"; pixels?: number; target?: string } | number }
   | { evaluate: string }
-  | { extract: { selector: string; fields: Record<string, string>; limit?: number | string } }
+  | { extract: { selector: string; fields: Record<string, string>; limit?: number | string; scrollSteps?: number } }
   | { map: Record<string, unknown> }
   | { filter: string }
   | { sort: { by: string; order?: "asc" | "desc" } | string }
@@ -35,6 +37,11 @@ export interface PageSession {
   snapshot(opts?: { maxNodes?: number; maxTextChars?: number }): Promise<unknown>;
   click(target: string, opts?: { trusted?: boolean }): Promise<unknown>;
   fill(target: string, value: string, opts?: { trusted?: boolean; clear?: boolean; submit?: boolean }): Promise<unknown>;
+  hover(target: string, opts?: { trusted?: boolean }): Promise<unknown>;
+  select(target: string, value: string): Promise<unknown>;
+  press(key: string, opts?: { trusted?: boolean; target?: string }): Promise<unknown>;
+  scroll(opts?: { direction?: "down" | "up" | "top" | "bottom"; pixels?: number; target?: string }): Promise<unknown>;
+  waitFor(opts: { selector?: string; text?: string; urlIncludes?: string; timeoutMs?: number }): Promise<unknown>;
   fetch(url: string, opts?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<{ ok: boolean; status: number; body: string; json?: unknown }>;
   cookies(url?: string): Promise<unknown>;
   screenshot(opts?: { fullPage?: boolean; format?: "png" | "jpeg" }): Promise<unknown>;

@@ -28,16 +28,40 @@ const TOOLS = [
       properties: {
         action: {
           type: "string",
-          enum: ["tabs", "open", "close", "navigate", "snapshot", "click", "fill", "eval", "fetch", "cookies", "screenshot", "upload"],
+          enum: [
+            "tabs",
+            "open",
+            "close",
+            "navigate",
+            "snapshot",
+            "click",
+            "fill",
+            "hover",
+            "select",
+            "press",
+            "scroll",
+            "wait",
+            "eval",
+            "fetch",
+            "cookies",
+            "screenshot",
+            "upload",
+          ],
         },
         tabId: { description: "Optional tab id (defaults to active tab)" },
         url: { type: "string" },
-        target: { type: "string", description: "Snapshot ref (@e1) or CSS selector for click/fill" },
-        value: { type: "string", description: "Input text for fill" },
+        target: { type: "string", description: "Snapshot ref (@e1) or CSS selector for click/fill/hover/select/scroll/press" },
+        value: { type: "string", description: "Input text for fill or option value/label for select" },
+        key: { type: "string", description: "Keyboard key for press (e.g. Enter, Escape, Tab, ArrowDown)" },
+        direction: { type: "string", enum: ["down", "up", "top", "bottom"], description: "Scroll direction" },
+        pixels: { type: "number", description: "Scroll distance in pixels" },
+        text: { type: "string", description: "Text substring to wait for when action=wait" },
+        urlIncludes: { type: "string", description: "URL substring to wait for when action=wait" },
+        timeoutMs: { type: "number", description: "Timeout in milliseconds for wait or eval" },
         expression: { type: "string", description: "JavaScript expression for eval (runs in MAIN world by default)" },
         trusted: { type: "boolean", description: "Force real isTrusted=true input via Engine 2 (WebDriver BiDi)" },
         fullPage: { type: "boolean", description: "Capture full document screenshot via Engine 2 (WebDriver BiDi)" },
-        selector: { type: "string", description: "CSS selector for file upload input" },
+        selector: { type: "string", description: "CSS selector for file upload input or wait" },
         files: { type: "array", items: { type: "string" }, description: "Absolute local file paths for upload" },
         engine: { type: "string", enum: ["auto", "extension", "bidi"], default: "auto" },
       },
@@ -64,6 +88,7 @@ const TOOLS = [
         site: { type: "string" },
         command: { type: "string" },
         args: { type: "object", additionalProperties: true },
+        confirmWrite: { type: "boolean", description: "Explicitly authorize execution of state-changing adapters marked access='write'" },
         engine: { type: "string", enum: ["auto", "extension", "bidi"], default: "auto" },
       },
     },
@@ -148,7 +173,9 @@ export async function runMcpStdioServer(): Promise<void> {
           const command = String(args.command ?? "");
           const engine = (args.engine === "extension" || args.engine === "bidi" ? args.engine : "auto") as EnginePreference;
           const adapterArgs = (args.args && typeof args.args === "object" ? args.args : {}) as Record<string, unknown>;
-          const res = await registry.execute(site, command, adapterArgs, client, engine);
+          const res = await registry.execute(site, command, adapterArgs, client, engine, {
+            confirmWrite: args.confirmWrite === true,
+          });
           payload = { site: res.spec.site, command: res.spec.name, data: res.data };
         } else {
           send({ id: req.id, error: { code: -32601, message: `Unknown tool: ${name}` } });

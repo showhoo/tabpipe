@@ -29,6 +29,7 @@
   "files": [
     "dist",
     "extension",
+    "examples",
     "README.md",
     "README.zh-CN.md",
     "LICENSE"

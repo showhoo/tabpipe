@@ -4,9 +4,9 @@
 
 **页流（TabPipe）** 是一套面向 Firefox 优先设计的洁净室浏览器命令行桥接工具，包含本地守护进程、CLI、内置 MCP 服务与 100% 合规的 Firefox MV3 扩展，核心采用 **双引擎自适应架构**：
 
-- **引擎 1（默认免重启扩展通道）**：通过本地回环认证 WebSocket 连接 Firefox MV3 扩展，无需重启浏览器即可使用标签页管理、FF 139+ 标签组租约隔离、`@e1/@e2` 交互快照、页面同源登录态 `fetch`、Cookie 读取、可视区截图与 `page read/links/tables/meta` 提取；扩展内**零 `eval` / 零远程代码执行**，原生满足 Mozilla AMO 审核标准。
-- **引擎 2（WebDriver BiDi 按需自动升级）**：当执行 `--trusted` 真实可信输入、`upload` 原生文件上传、`--full-page` 整页截图或任意 JS 表达式时，路由层自动发现并切入 Firefox WebDriver BiDi（`--remote-debugging-port 9223`）；未开启时返回清晰的一行启动指引。
-- **声明式适配器与 OpenCLI 生态兼容**：内置 `hackernews`、`v2ex`、`github`、`page` 适配器，支持纯声明式 `.yaml` 管道（内置沙盒表达式求值器）以及 `tabpipe/compat/opencli` 兼容垫片。
+- **引擎 1（默认免重启扩展通道）**：通过本地回环认证 WebSocket（含 20s 心跳保活与防 DNS 重绑定校验）连接 Firefox MV3 扩展，无需重启浏览器即可使用标签页管理、FF 139+ 标签组租约引用计数隔离、`@e1/@e2` 交互快照（支持开放 Shadow DOM 穿透）、`click`/`fill`/`hover`/`select`/`press`/`scroll`/`wait` 交互原语、懒加载自动滚动水合、页面同源登录态 `fetch`、Cookie 读取、可视区截图与 `page read/links/tables/meta` 提取；扩展内**零 `eval` / 零远程代码执行**，原生满足 Mozilla AMO 审核标准。
+- **引擎 2（WebDriver BiDi 按需自动升级）**：当执行 `--trusted` 真实可信鼠标/键盘输入（`click`/`fill`/`hover`/`press`）、`upload` 原生文件上传、`--full-page` 整页截图或任意 JS 表达式时，路由层自动发现并切入 Firefox WebDriver BiDi（`--remote-debugging-port 9223`）；未开启时返回清晰的一行启动指引。
+- **声明式适配器与安全门禁**：支持纯声明式 `.yaml` 管道（内置沙盒表达式求值器，支持可选链 `?.` 与数组字面量）、`tabpipe/compat/opencli` 兼容垫片、写操作（`access="write"`）显式 `--yes` 防误触门禁，以及全局 `--out <文件>` 自动按扩展名无损落盘（`.md`/`.csv`/`.json`/`.yaml`/`.ndjson`）。
 - **开箱即用 MCP 服务**：运行 `tabpipe mcp` 即可通过 stdio 接入 Claude Code、Codex、Cursor 或 Antigravity。
 
 ## 内置高频站点适配器（42 个命名空间 · 83 条命令）

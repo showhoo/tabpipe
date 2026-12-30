@@ -1,4 +1,5 @@
 import { TabPipeError } from "../../shared/errors.js";
+import { fetchWithTimeout } from "../../shared/http.js";
 import { defineAdapter, type AdapterContext, type AdapterSpec } from "../types.js";
 
 interface RedditListing {
@@ -9,11 +10,13 @@ interface RedditListing {
 
 async function fetchRedditJson(url: string, ctx: AdapterContext): Promise<unknown> {
   try {
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:142.0) Gecko/20100101 Firefox/142.0",
         Accept: "application/json",
       },
+      timeoutMs: 8000,
+      retries: 0,
     });
     if (res.ok) {
       return await res.json();

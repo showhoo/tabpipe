@@ -18,12 +18,16 @@ import type {
   EngineBackend,
   EvalOptions,
   FillOptions,
+  HoverOptions,
   OpenTabOptions,
   PageFetchRequest,
   PageFetchResponse,
+  PressOptions,
   RouteDecision,
   ScreenshotOptions,
+  ScrollOptions,
   SnapshotOptions,
+  WaitOptions,
 } from "./types.js";
 
 /**
@@ -199,6 +203,43 @@ export class DualEngineRouter {
     await this.assertTabAllowed(backend, tabId);
     const res = await backend.fill(tabId, target, value, opts);
     return { filled: res.filled, target: res.target, decision };
+  }
+
+  async hover(tabId: number | string, target: string, opts?: HoverOptions, pref: EnginePreference = "auto"): Promise<{ hovered: boolean; target: string; decision: RouteDecision }> {
+    const cap: Capability = opts?.trusted ? "trusted_input" : "synthetic_input";
+    const { backend, decision } = await this.selectEngine([cap], pref);
+    await this.assertTabAllowed(backend, tabId);
+    const res = await backend.hover(tabId, target, opts);
+    return { hovered: res.hovered, target: res.target, decision };
+  }
+
+  async select(tabId: number | string, target: string, value: string, pref: EnginePreference = "auto"): Promise<{ selected: boolean; value: string; label: string; decision: RouteDecision }> {
+    const { backend, decision } = await this.selectEngine(["synthetic_input"], pref);
+    await this.assertTabAllowed(backend, tabId);
+    const res = await backend.select(tabId, target, value);
+    return { selected: res.selected, value: res.value, label: res.label, decision };
+  }
+
+  async press(tabId: number | string, key: string, opts?: PressOptions, pref: EnginePreference = "auto"): Promise<{ pressed: boolean; key: string; decision: RouteDecision }> {
+    const cap: Capability = opts?.trusted ? "trusted_input" : "synthetic_input";
+    const { backend, decision } = await this.selectEngine([cap], pref);
+    await this.assertTabAllowed(backend, tabId);
+    const res = await backend.press(tabId, key, opts);
+    return { pressed: res.pressed, key: res.key, decision };
+  }
+
+  async scroll(tabId: number | string, opts?: ScrollOptions, pref: EnginePreference = "auto"): Promise<{ scrolled: boolean; scrollX: number; scrollY: number; decision: RouteDecision }> {
+    const { backend, decision } = await this.selectEngine(["dom_snapshot"], pref);
+    await this.assertTabAllowed(backend, tabId);
+    const res = await backend.scroll(tabId, opts);
+    return { scrolled: res.scrolled, scrollX: res.scrollX, scrollY: res.scrollY, decision };
+  }
+
+  async waitFor(tabId: number | string, opts: WaitOptions, pref: EnginePreference = "auto"): Promise<{ matched: boolean; url: string; title: string; elapsedMs: number; decision: RouteDecision }> {
+    const { backend, decision } = await this.selectEngine(["dom_snapshot"], pref);
+    await this.assertTabAllowed(backend, tabId);
+    const res = await backend.waitFor(tabId, opts);
+    return { matched: res.matched, url: res.url, title: res.title, elapsedMs: res.elapsedMs, decision };
   }
 
   async pageFetch(tabId: number | string, req: PageFetchRequest, pref: EnginePreference = "auto"): Promise<{ response: PageFetchResponse; decision: RouteDecision }> {

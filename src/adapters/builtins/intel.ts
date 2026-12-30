@@ -1,4 +1,5 @@
 import { TabPipeError } from "../../shared/errors.js";
+import { fetchWithTimeout } from "../../shared/http.js";
 import { defineAdapter, type AdapterSpec } from "../types.js";
 import { decodeHtmlEntities } from "./marketing.js";
 
@@ -10,7 +11,7 @@ async function parseCwsDetail(cwsId: string): Promise<Record<string, unknown>> {
     throw new TabPipeError(`Invalid 32-char Chrome Web Store extension ID: "${cleanId}"`, { code: "VALIDATION_ERROR" });
   }
   const url = `https://chromewebstore.google.com/detail/${cleanId}`;
-  const res = await fetch(url, { headers: { "User-Agent": CWS_UA, "Accept-Language": "en-US,en;q=0.9" } });
+  const res = await fetchWithTimeout(url, { headers: { "User-Agent": CWS_UA, "Accept-Language": "en-US,en;q=0.9" } });
   if (!res.ok) throw new TabPipeError(`Chrome Web Store returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
   const html = await res.text();
   const rawTitle = (html.match(/<title>(.*?)<\/title>/s)?.[1] ?? "").replace(" - Chrome Web Store", "").trim();
@@ -58,7 +59,7 @@ export const STORE_INTEL_ADAPTERS: AdapterSpec[] = [
       const q = encodeURIComponent(String(ctx.args.query ?? "").trim());
       const sort = encodeURIComponent(String(ctx.args.sort ?? "users"));
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 15), 1), 50);
-      const res = await fetch(
+      const res = await fetchWithTimeout(
         `https://addons.mozilla.org/api/v5/addons/search/?q=${q}&type=extension&sort=${sort}&page_size=${limit}`,
       );
       if (!res.ok) throw new TabPipeError(`AMO API returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
@@ -94,7 +95,7 @@ export const STORE_INTEL_ADAPTERS: AdapterSpec[] = [
     columns: ["slug", "name", "version", "daily_users", "rating", "reviews", "license", "updated", "homepage", "url"],
     run: async (ctx) => {
       const slug = encodeURIComponent(String(ctx.args.slug ?? "").trim());
-      const res = await fetch(`https://addons.mozilla.org/api/v5/addons/addon/${slug}/`);
+      const res = await fetchWithTimeout(`https://addons.mozilla.org/api/v5/addons/addon/${slug}/`);
       if (!res.ok) throw new TabPipeError(`AMO addon "${slug}" returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
       const r = (await res.json()) as Record<string, unknown>;
       const nm = (r.name ?? {}) as Record<string, string>;
@@ -137,7 +138,7 @@ export const STORE_INTEL_ADAPTERS: AdapterSpec[] = [
       const score = Number(ctx.args.score ?? 0);
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 15), 1), 50);
       const scoreParam = score >= 1 && score <= 5 ? `&score=${score}` : "";
-      const res = await fetch(
+      const res = await fetchWithTimeout(
         `https://addons.mozilla.org/api/v5/ratings/rating/?addon=${slug}&page_size=${limit}${scoreParam}`,
       );
       if (!res.ok) throw new TabPipeError(`AMO ratings API returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
@@ -168,7 +169,7 @@ export const STORE_INTEL_ADAPTERS: AdapterSpec[] = [
     run: async (ctx) => {
       const q = encodeURIComponent(String(ctx.args.query ?? "").trim());
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 8), 1), 15);
-      const res = await fetch(`https://chromewebstore.google.com/search/${q}`, {
+      const res = await fetchWithTimeout(`https://chromewebstore.google.com/search/${q}`, {
         headers: { "User-Agent": CWS_UA, "Accept-Language": "en-US,en;q=0.9" },
       });
       if (!res.ok) throw new TabPipeError(`CWS search returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
@@ -212,7 +213,7 @@ export const STORE_INTEL_ADAPTERS: AdapterSpec[] = [
     run: async (ctx) => {
       const q = encodeURIComponent(String(ctx.args.query ?? "").trim());
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 15), 1), 50);
-      const res = await fetch(`https://registry.npmjs.org/-/v1/search?text=${q}&size=${limit}`);
+      const res = await fetchWithTimeout(`https://registry.npmjs.org/-/v1/search?text=${q}&size=${limit}`);
       if (!res.ok) throw new TabPipeError(`npm search returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
       const data = (await res.json()) as {
         objects?: Array<{ package?: Record<string, unknown>; downloads?: { monthly?: number } }>;
@@ -244,8 +245,8 @@ export const STORE_INTEL_ADAPTERS: AdapterSpec[] = [
     run: async (ctx) => {
       const pkg = String(ctx.args.pkg ?? "").trim();
       const [metaRes, dlRes] = await Promise.all([
-        fetch(`https://registry.npmjs.org/${encodeURIComponent(pkg)}`),
-        fetch(`https://api.npmjs.org/downloads/point/last-month/${encodeURIComponent(pkg)}`),
+        fetchWithTimeout(`https://registry.npmjs.org/${encodeURIComponent(pkg)}`),
+        fetchWithTimeout(`https://api.npmjs.org/downloads/point/last-month/${encodeURIComponent(pkg)}`),
       ]);
       if (metaRes.status === 404) {
         return [{ name: pkg, latest: "(UNCLAIMED)", license: "-", deps: 0, downloads_30d: 0, updated: "-", homepage: "" }];
@@ -283,7 +284,7 @@ export const STORE_INTEL_ADAPTERS: AdapterSpec[] = [
     columns: ["name", "latest", "license", "requires_python", "updated", "summary", "url"],
     run: async (ctx) => {
       const pkg = String(ctx.args.pkg ?? "").trim();
-      const res = await fetch(`https://pypi.org/pypi/${encodeURIComponent(pkg)}/json`);
+      const res = await fetchWithTimeout(`https://pypi.org/pypi/${encodeURIComponent(pkg)}/json`);
       if (res.status === 404) {
         return [{ name: pkg, latest: "(UNCLAIMED)", license: "-", requires_python: "-", updated: "-", summary: "", url: "" }];
       }

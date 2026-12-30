@@ -106,6 +106,8 @@ export interface DomExtractSpec {
     loginSelector?: string;
     captchaSelector?: string;
   };
+  scrollSteps?: number;
+  scrollDelayMs?: number;
   waitForSelector?: string;
   waitTimeoutMs?: number;
   rootSelector: string;

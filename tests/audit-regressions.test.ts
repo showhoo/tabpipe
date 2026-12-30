@@ -1,15 +1,24 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import WebSocket from "ws";
 import { AI_AND_KNOWLEDGE_ADAPTERS } from "../src/adapters/builtins/ai-workspace.js";
 import { decodeHtmlEntities, extractJsonArrayAfterKey } from "../src/adapters/builtins/marketing.js";
+import { evalExpression, resolveTemplate } from "../src/adapters/expr.js";
+import { AdapterRegistry } from "../src/adapters/registry.js";
+import { defineAdapter } from "../src/adapters/types.js";
 import { parseArgv } from "../src/cli/main.js";
 import { TabPipeClient } from "../src/daemon/client.js";
 import { TabPipeDaemon } from "../src/daemon/server.js";
 import { resolveConfig } from "../src/shared/config.js";
+import { TimeoutError, ValidationError } from "../src/shared/errors.js";
+import { formatOutput, inferFormatFromPath } from "../src/shared/format.js";
+import { fetchWithTimeout, isAllowedLoopbackHostHeader } from "../src/shared/http.js";
 import type { RpcRequest, TabLease } from "../src/shared/protocol.js";
 
 test("CLI parseArgv handles boolean flags before positional arguments without swallowing them", () => {
@@ -112,11 +121,137 @@ test("TabPipeDaemon lease.acquire reuses only exact URL matches and opens isolat
     const diffPath = await client.browser<TabLease>("lease.acquire", { url: "https://github.com/notifications" }, "extension");
     assert.equal(diffPath.data.tabId, 21);
     assert.equal(openedCount, 1);
-    await client.browser("lease.release", { leaseId: diffPath.data.leaseId }, "extension");
+
+    // 3. Concurrent lease on the newly opened tab 21 -> releasing first lease transfers ownership without closing tab 21 prematurely!
+    const concurrent = await client.browser<TabLease>("lease.acquire", { url: "https://github.com/notifications" }, "extension");
+    assert.equal(concurrent.data.tabId, 21);
+    assert.equal(openedCount, 1);
+
+    const rel1 = await client.browser<{ closedTab: boolean }>("lease.release", { leaseId: diffPath.data.leaseId }, "extension");
+    assert.equal(rel1.data.closedTab, false, "Tab 21 must stay open while concurrent lease is still active");
+    assert.equal(closedCount, 0);
+
+    const rel2 = await client.browser<{ closedTab: boolean }>("lease.release", { leaseId: concurrent.data.leaseId }, "extension");
+    assert.equal(rel2.data.closedTab, true, "Tab 21 must close once last lease releases");
     assert.equal(closedCount, 1);
+
+    // 4. DNS-rebinding Host header & cross-origin browser HTTP Origin must be rejected with 403
+    const rebindCode = await new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        { host: started.host, port: started.port, path: "/pair?nonce=test", method: "GET", headers: { Host: "evil-rebind.attacker.com:19480" } },
+        (res) => resolve(res.statusCode ?? 0),
+      );
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(rebindCode, 403);
+
+    const evilOriginRes = await fetch(`http://${started.host}:${started.port}/api/status`, {
+      headers: { Authorization: `Bearer ${started.token}`, Origin: "https://evil.attacker.com" },
+    });
+    assert.equal(evilOriginRes.status, 403);
   } finally {
     extWs.close();
     await daemon.stop();
     fs.rmSync(tmpHome, { recursive: true, force: true });
   }
+});
+
+test("isAllowedLoopbackHostHeader accepts only loopback hosts", () => {
+  assert.equal(isAllowedLoopbackHostHeader("127.0.0.1:19480"), true);
+  assert.equal(isAllowedLoopbackHostHeader("localhost:19480"), true);
+  assert.equal(isAllowedLoopbackHostHeader("[::1]:19480"), true);
+  assert.equal(isAllowedLoopbackHostHeader("evil.com:19480"), false);
+  assert.equal(isAllowedLoopbackHostHeader(undefined), false);
+});
+
+test("Sandboxed expression engine supports optional chaining (?.) and array literals", () => {
+  const scope = {
+    args: { state: "open" },
+    item: { user: null as null | { login: string }, tags: ["firefox", "bidi"] },
+  };
+  assert.equal(resolveTemplate("${{ item?.user?.login ?? 'anonymous' }}", scope), "anonymous");
+  assert.equal(resolveTemplate("${{ item?.tags?.[1] }}", scope), "bidi");
+  assert.equal(evalExpression("['open', 'closed'].includes(args.state)", scope), true);
+  assert.equal(evalExpression("['merged'].includes(args.state)", scope), false);
+});
+
+test("Write-access adapters require explicit confirmWrite authorization", async () => {
+  const reg = new AdapterRegistry();
+  reg.register(
+    defineAdapter({
+      site: "demo",
+      name: "post",
+      description: "State-changing write test adapter",
+      access: "write",
+      browser: false,
+      run: async () => [{ posted: true }],
+    }),
+  );
+  const client = new TabPipeClient();
+  await assert.rejects(
+    () => reg.execute("demo", "post", {}, client, "auto"),
+    (err: unknown) => err instanceof ValidationError && /access="write"/.test(err.message),
+  );
+  const ok = await reg.execute("demo", "post", {}, client, "auto", { confirmWrite: true });
+  assert.deepEqual(ok.data, [{ posted: true }]);
+});
+
+test("fetchWithTimeout retries transient 503 on GET and raises TimeoutError on stalled sockets", async () => {
+  let hits = 0;
+  const srv = http.createServer((req, res) => {
+    hits += 1;
+    if (req.url === "/transient" && hits === 1) {
+      res.writeHead(503);
+      res.end("busy");
+      return;
+    }
+    if (req.url === "/stall") {
+      return; // intentionally hang
+    }
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true, hits }));
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+  const port = (srv.address() as { port: number }).port;
+
+  try {
+    const recovered = await fetchWithTimeout(`http://127.0.0.1:${port}/transient`, { timeoutMs: 2000, retries: 1 });
+    assert.equal(recovered.status, 200);
+    assert.equal(hits, 2);
+
+    await assert.rejects(
+      () => fetchWithTimeout(`http://127.0.0.1:${port}/stall`, { timeoutMs: 250, retries: 0 }),
+      (err: unknown) => err instanceof TimeoutError,
+    );
+  } finally {
+    await new Promise<void>((r) => srv.close(() => r()));
+  }
+});
+
+test("Full-fidelity Markdown export preserves long multi-paragraph content and inferFormatFromPath detects extensions", () => {
+  assert.equal(inferFormatFromPath("report.csv"), "csv");
+  assert.equal(inferFormatFromPath("chat.md"), "md");
+  assert.equal(inferFormatFromPath("feed.jsonl"), "ndjson");
+  assert.equal(inferFormatFromPath("config.yaml"), "yaml");
+  assert.equal(inferFormatFromPath("raw.json"), "json");
+
+  const longParagraph = `${"A".repeat(450)}\n${"B".repeat(450)}`;
+  const md = formatOutput([{ turn: 1, role: "assistant", content: longParagraph }], "md", ["turn", "role", "content"]);
+  assert.ok(md.includes("A".repeat(450)), "Markdown export must not truncate long AI answers at 140 chars");
+  assert.ok(md.includes("<br>"), "Markdown table cells must encode newlines cleanly as <br>");
+});
+
+test("Pure-Node build-extension.mjs produces deterministic byte-identical XPI archives", () => {
+  const root = process.cwd();
+  const script = path.join(root, "scripts", "build-extension.mjs");
+  const xpi = path.join(root, "dist-extension", "tabpipe-firefox-0.2.0.xpi");
+  execFileSync(process.execPath, [script], { stdio: "ignore" });
+  const buf1 = fs.readFileSync(xpi);
+  assert.equal(buf1.readUInt32LE(0), 0x04034b50, "XPI must start with valid ZIP local file header signature");
+  const hash1 = createHash("sha256").update(buf1).digest("hex");
+
+  execFileSync(process.execPath, [script], { stdio: "ignore" });
+  const hash2 = createHash("sha256").update(fs.readFileSync(xpi)).digest("hex");
+  assert.equal(hash1, hash2, "Rebuilding unchanged extension must yield identical SHA-256");
 });

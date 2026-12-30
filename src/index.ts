@@ -22,7 +22,8 @@ export {
   TimeoutError,
   ValidationError,
 } from "./shared/errors.js";
-export { formatOutput } from "./shared/format.js";
+export { formatOutput, inferFormatFromPath } from "./shared/format.js";
 export type { OutputFormat } from "./shared/format.js";
+export { fetchWithTimeout, isAllowedExtensionOrigin, isAllowedLoopbackHostHeader } from "./shared/http.js";
 export { evaluateDomainPolicy, matchDomainPattern, parseHttpUrl } from "./shared/protocol.js";
 export type { Capability, CookieEntry, DaemonStatus, DomainPolicy, EngineKind, EnginePreference, ScreenshotResult, SnapshotNode, SnapshotResult, TabInfo, TabLease } from "./shared/protocol.js";

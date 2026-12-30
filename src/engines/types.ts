@@ -36,6 +36,28 @@ export interface FillOptions {
   submit?: boolean;
 }
 
+export interface WaitOptions {
+  selector?: string;
+  text?: string;
+  urlIncludes?: string;
+  timeoutMs?: number;
+}
+
+export interface ScrollOptions {
+  direction?: "down" | "up" | "top" | "bottom";
+  pixels?: number;
+  target?: string;
+}
+
+export interface PressOptions {
+  trusted?: boolean;
+  target?: string;
+}
+
+export interface HoverOptions {
+  trusted?: boolean;
+}
+
 export interface PageFetchRequest {
   url: string;
   method?: string;
@@ -73,6 +95,11 @@ export interface EngineBackend {
   snapshot(tabId: number | string, opts?: SnapshotOptions): Promise<SnapshotResult>;
   click(tabId: number | string, target: string, opts?: ClickOptions): Promise<{ clicked: boolean; target: string; engine: EngineKind }>;
   fill(tabId: number | string, target: string, value: string, opts?: FillOptions): Promise<{ filled: boolean; target: string; engine: EngineKind }>;
+  hover(tabId: number | string, target: string, opts?: HoverOptions): Promise<{ hovered: boolean; target: string; engine: EngineKind }>;
+  select(tabId: number | string, target: string, value: string): Promise<{ selected: boolean; value: string; label: string; engine: EngineKind }>;
+  press(tabId: number | string, key: string, opts?: PressOptions): Promise<{ pressed: boolean; key: string; engine: EngineKind }>;
+  scroll(tabId: number | string, opts?: ScrollOptions): Promise<{ scrolled: boolean; scrollX: number; scrollY: number; engine: EngineKind }>;
+  waitFor(tabId: number | string, opts: WaitOptions): Promise<{ matched: boolean; url: string; title: string; elapsedMs: number; engine: EngineKind }>;
   pageFetch(tabId: number | string, req: PageFetchRequest): Promise<PageFetchResponse>;
   getCookies(url: string): Promise<CookieEntry[]>;
   screenshot(tabId: number | string, opts?: ScreenshotOptions): Promise<ScreenshotResult>;

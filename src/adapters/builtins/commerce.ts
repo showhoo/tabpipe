@@ -1,4 +1,5 @@
 import { TabPipeError } from "../../shared/errors.js";
+import { fetchWithTimeout } from "../../shared/http.js";
 import { defineAdapter, type AdapterSpec } from "../types.js";
 import { decodeHtmlEntities } from "./marketing.js";
 
@@ -19,7 +20,7 @@ export const RESEARCH_ADAPTERS: AdapterSpec[] = [
     run: async (ctx) => {
       const q = encodeURIComponent(String(ctx.args.query ?? "").trim());
       const limit = Math.min(Math.max(Number(ctx.args.limit ?? 10), 1), 30);
-      const res = await fetch(`https://export.arxiv.org/api/query?search_query=all:${q}&start=0&max_results=${limit}&sortBy=submittedDate&sortOrder=descending`);
+      const res = await fetchWithTimeout(`https://export.arxiv.org/api/query?search_query=all:${q}&start=0&max_results=${limit}&sortBy=submittedDate&sortOrder=descending`);
       if (!res.ok) {
         throw new TabPipeError(`arXiv API returned HTTP ${res.status}`, { code: "EXECUTION_ERROR" });
       }

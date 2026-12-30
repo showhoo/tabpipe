@@ -32,8 +32,13 @@ const TOOLS = [
             "tabs",
             "open",
             "close",
+            "focus",
             "navigate",
+            "back",
+            "forward",
+            "reload",
             "snapshot",
+            "text",
             "click",
             "fill",
             "hover",
@@ -50,11 +55,13 @@ const TOOLS = [
         },
         tabId: { description: "Optional tab id (defaults to active tab)" },
         url: { type: "string" },
-        target: { type: "string", description: "Snapshot ref (@e1) or CSS selector for click/fill/hover/select/scroll/press" },
+        target: { type: "string", description: "Snapshot ref (@e1) or CSS selector for click/fill/hover/select/scroll/press/text" },
         value: { type: "string", description: "Input text for fill or option value/label for select" },
         key: { type: "string", description: "Keyboard key for press (e.g. Enter, Escape, Tab, ArrowDown)" },
         direction: { type: "string", enum: ["down", "up", "top", "bottom"], description: "Scroll direction" },
         pixels: { type: "number", description: "Scroll distance in pixels" },
+        maxChars: { type: "number", description: "Maximum characters for action=text" },
+        includeCookieValues: { type: "boolean", description: "Include raw cookie secret values when action=cookies (default false: redacted for LLM safety)" },
         text: { type: "string", description: "Text substring to wait for when action=wait" },
         urlIncludes: { type: "string", description: "URL substring to wait for when action=wait" },
         timeoutMs: { type: "number", description: "Timeout in milliseconds for wait or eval" },
@@ -166,8 +173,20 @@ export async function runMcpStdioServer(): Promise<void> {
         } else if (name === "tabpipe_browser") {
           const action = String(args.action ?? "");
           const engine = (args.engine === "extension" || args.engine === "bidi" ? args.engine : "auto") as EnginePreference;
-          const { action: _a, engine: _e, ...rest } = args;
-          payload = await client.browser(action, rest, engine);
+          const includeValues = args.includeCookieValues === true;
+          const { action: _a, engine: _e, includeCookieValues: _icv, ...rest } = args;
+          const res = await client.browser(action, rest, engine);
+          if (action === "cookies" && Array.isArray(res.data) && !includeValues) {
+            payload = {
+              ...res,
+              data: res.data.map((c: Record<string, unknown>) => ({
+                ...c,
+                value: `<redacted:${String(c.value ?? "").length} chars>`,
+              })),
+            };
+          } else {
+            payload = res;
+          }
         } else if (name === "tabpipe_run_adapter") {
           const site = String(args.site ?? "");
           const command = String(args.command ?? "");

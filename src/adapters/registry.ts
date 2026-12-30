@@ -6,6 +6,7 @@ import type { TabPipeClient } from "../daemon/client.js";
 import { AdapterNotFoundError, ValidationError } from "../shared/errors.js";
 import type { DomExtractResult, DomExtractSpec, EnginePreference, TabLease } from "../shared/protocol.js";
 import { drainCompatAdapters } from "./compat-opencli.js";
+import { evalExpression } from "./expr.js";
 import { runPipeline } from "./pipeline.js";
 import type { AdapterContext, AdapterSpec, ArgSpec, PageSession } from "./types.js";
 
@@ -32,6 +33,67 @@ export class AdapterRegistry {
     return [...this.adapters.values()].sort((a, b) =>
       a.site === b.site ? a.name.localeCompare(b.name) : a.site.localeCompare(b.site),
     );
+  }
+
+  validateSpec(spec: AdapterSpec): { valid: boolean; errors: string[]; warnings: string[] } {
+    const errors: string[] = [];
+    const warnings: string[] = [];
+    if (!/^[a-z0-9][a-z0-9_-]*$/i.test(spec.site)) {
+      errors.push(`Invalid site namespace "${spec.site}" (expected alphanumeric/hyphen/underscore).`);
+    }
+    if (!/^[a-z0-9][a-z0-9_-]*$/i.test(spec.name)) {
+      errors.push(`Invalid command name "${spec.name}" (expected alphanumeric/hyphen/underscore).`);
+    }
+    if (!spec.pipeline && !spec.run) {
+      errors.push("Adapter must define either a `pipeline` array or a `run` function.");
+    }
+    for (const col of spec.columns ?? []) {
+      if (!/^[a-z][a-z0-9_]*$/.test(col)) {
+        warnings.push(`Column "${col}" is not snake_case.`);
+      }
+    }
+
+    const dummyScope = { args: {}, data: [], item: {}, index: 0 };
+    const checkExpressionsInValue = (val: unknown, location: string) => {
+      if (typeof val === "string") {
+        const matches = val.matchAll(/\$\{\{([\s\S]+?)\}\}/g);
+        for (const m of matches) {
+          try {
+            evalExpression(m[1] ?? "", dummyScope);
+          } catch (err) {
+            errors.push(`Invalid expression in ${location}: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+      } else if (Array.isArray(val)) {
+        val.forEach((v, i) => checkExpressionsInValue(v, `${location}[${i}]`));
+      } else if (val && typeof val === "object") {
+        for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+          checkExpressionsInValue(v, `${location}.${k}`);
+        }
+      }
+    };
+
+    if (spec.pipeline) {
+      spec.pipeline.forEach((step, idx) => {
+        if ("filter" in step) {
+          try {
+            evalExpression(step.filter, dummyScope);
+          } catch (err) {
+            errors.push(`Invalid filter expression at pipeline[${idx}]: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        } else if ("select" in step) {
+          try {
+            evalExpression(step.select, dummyScope);
+          } catch (err) {
+            errors.push(`Invalid select expression at pipeline[${idx}]: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        } else {
+          checkExpressionsInValue(step, `pipeline[${idx}]`);
+        }
+      });
+    }
+
+    return { valid: errors.length === 0, errors, warnings };
   }
 
   async loadYamlFile(filePath: string): Promise<AdapterSpec> {

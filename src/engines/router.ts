@@ -52,12 +52,45 @@ export class DualEngineRouter {
     }
   }
 
-  private async assertTabAllowed(backend: EngineBackend, tabId: number | string): Promise<void> {
+  /**
+   * Resolves a tabId onto `backend` (transparently translating WebExtension numeric tabIds
+   * <-> WebDriver BiDi browsingContext UUIDs when auto-upgrading across engines!) and
+   * enforces domain policy against the target tab's current URL.
+   */
+  private async resolveAndAssertTab(
+    backend: EngineBackend,
+    tabId: number | string,
+    opts?: { enforcePolicy?: boolean },
+  ): Promise<number | string> {
     const tabs = await backend.listTabs();
-    const target = tabs.find((t) => String(t.id) === String(tabId));
-    if (target && target.url && target.url !== "about:blank") {
+    let target = tabs.find((t) => String(t.id) === String(tabId));
+
+    if (!target && tabs.length > 0) {
+      const sibling: EngineBackend = backend.kind === "bidi" ? this.extensionEngine : this.bidiEngine;
+      if (sibling.isAvailable()) {
+        try {
+          const siblingTabs = await sibling.listTabs();
+          const srcIdx = siblingTabs.findIndex((t) => String(t.id) === String(tabId));
+          if (srcIdx !== -1) {
+            const srcTab = siblingTabs[srcIdx]!;
+            const sameUrlBefore = siblingTabs.slice(0, srcIdx).filter((t) => t.url === srcTab.url).length;
+            const sameUrlTargets = tabs.filter((t) => t.url === srcTab.url);
+            target =
+              sameUrlTargets[sameUrlBefore] ??
+              sameUrlTargets[0] ??
+              (srcTab.active ? tabs.find((t) => t.active) : undefined) ??
+              tabs[srcIdx];
+          }
+        } catch {
+          // Best-effort cross-engine tab translation
+        }
+      }
+    }
+
+    if (opts?.enforcePolicy !== false && target && target.url && target.url !== "about:blank") {
       this.assertUrlAllowed(target.url);
     }
+    return target ? target.id : tabId;
   }
 
   async selectEngine(
@@ -159,94 +192,131 @@ export class DualEngineRouter {
 
   async closeTab(tabId: number | string, pref: EnginePreference = "auto"): Promise<{ decision: RouteDecision }> {
     const { backend, decision } = await this.selectEngine(["tabs"], pref);
-    await backend.closeTab(tabId);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId, { enforcePolicy: false });
+    await backend.closeTab(resolvedId);
     return { decision };
+  }
+
+  async focusTab(tabId: number | string, pref: EnginePreference = "auto"): Promise<{ focused: boolean; decision: RouteDecision }> {
+    const { backend, decision } = await this.selectEngine(["tabs"], pref);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId, { enforcePolicy: false });
+    const res = await backend.focusTab(resolvedId);
+    return { focused: res.focused, decision };
   }
 
   async navigate(tabId: number | string, url: string, pref: EnginePreference = "auto"): Promise<{ url: string; title: string; decision: RouteDecision }> {
     this.assertUrlAllowed(url);
     const { backend, decision } = await this.selectEngine(["navigate"], pref);
-    const res = await backend.navigate(tabId, url);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId, { enforcePolicy: false });
+    const res = await backend.navigate(resolvedId, url);
     return { ...res, decision };
+  }
+
+  async goBack(tabId: number | string, pref: EnginePreference = "auto"): Promise<{ url: string; title: string; decision: RouteDecision }> {
+    const { backend, decision } = await this.selectEngine(["navigate"], pref);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    const res = await backend.goBack(resolvedId);
+    return { url: res.url, title: res.title, decision };
+  }
+
+  async goForward(tabId: number | string, pref: EnginePreference = "auto"): Promise<{ url: string; title: string; decision: RouteDecision }> {
+    const { backend, decision } = await this.selectEngine(["navigate"], pref);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    const res = await backend.goForward(resolvedId);
+    return { url: res.url, title: res.title, decision };
+  }
+
+  async reload(tabId: number | string, pref: EnginePreference = "auto"): Promise<{ url: string; title: string; decision: RouteDecision }> {
+    const { backend, decision } = await this.selectEngine(["navigate"], pref);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    const res = await backend.reload(resolvedId);
+    return { url: res.url, title: res.title, decision };
   }
 
   async evaluate(tabId: number | string, expression: string, opts?: EvalOptions, pref: EnginePreference = "auto"): Promise<{ value: unknown; decision: RouteDecision }> {
     const cap: Capability = opts?.world === "ISOLATED" ? "eval_isolated" : "eval_main";
     const { backend, decision } = await this.selectEngine([cap], pref);
-    await this.assertTabAllowed(backend, tabId);
-    return { value: await backend.evaluate(tabId, expression, opts), decision };
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    return { value: await backend.evaluate(resolvedId, expression, opts), decision };
   }
 
   async extract(tabId: number | string, spec: DomExtractSpec, pref: EnginePreference = "auto"): Promise<{ extracted: DomExtractResult; decision: RouteDecision }> {
     const { backend, decision } = await this.selectEngine(["dom_snapshot"], pref);
-    await this.assertTabAllowed(backend, tabId);
-    return { extracted: await backend.extract(tabId, spec), decision };
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    return { extracted: await backend.extract(resolvedId, spec), decision };
   }
 
   async snapshot(tabId: number | string, opts?: SnapshotOptions, pref: EnginePreference = "auto"): Promise<{ snapshot: SnapshotResult; decision: RouteDecision }> {
     const { backend, decision } = await this.selectEngine(["dom_snapshot"], pref);
-    await this.assertTabAllowed(backend, tabId);
-    return { snapshot: await backend.snapshot(tabId, opts), decision };
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    return { snapshot: await backend.snapshot(resolvedId, opts), decision };
+  }
+
+  async getText(tabId: number | string, target?: string, maxChars?: number, pref: EnginePreference = "auto"): Promise<{ text: string; url: string; title: string; truncated: boolean; decision: RouteDecision }> {
+    const { backend, decision } = await this.selectEngine(["dom_snapshot"], pref);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    const res = await backend.getText(resolvedId, target, maxChars);
+    return { text: res.text, url: res.url, title: res.title, truncated: res.truncated, decision };
   }
 
   async click(tabId: number | string, target: string, opts?: ClickOptions, pref: EnginePreference = "auto"): Promise<{ clicked: boolean; target: string; decision: RouteDecision }> {
     const cap: Capability = opts?.trusted ? "trusted_input" : "synthetic_input";
     const { backend, decision } = await this.selectEngine([cap], pref);
-    await this.assertTabAllowed(backend, tabId);
-    const res = await backend.click(tabId, target, opts);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    const res = await backend.click(resolvedId, target, opts);
     return { clicked: res.clicked, target: res.target, decision };
   }
 
   async fill(tabId: number | string, target: string, value: string, opts?: FillOptions, pref: EnginePreference = "auto"): Promise<{ filled: boolean; target: string; decision: RouteDecision }> {
     const cap: Capability = opts?.trusted ? "trusted_input" : "synthetic_input";
     const { backend, decision } = await this.selectEngine([cap], pref);
-    await this.assertTabAllowed(backend, tabId);
-    const res = await backend.fill(tabId, target, value, opts);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    const res = await backend.fill(resolvedId, target, value, opts);
     return { filled: res.filled, target: res.target, decision };
   }
 
   async hover(tabId: number | string, target: string, opts?: HoverOptions, pref: EnginePreference = "auto"): Promise<{ hovered: boolean; target: string; decision: RouteDecision }> {
     const cap: Capability = opts?.trusted ? "trusted_input" : "synthetic_input";
     const { backend, decision } = await this.selectEngine([cap], pref);
-    await this.assertTabAllowed(backend, tabId);
-    const res = await backend.hover(tabId, target, opts);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    const res = await backend.hover(resolvedId, target, opts);
     return { hovered: res.hovered, target: res.target, decision };
   }
 
   async select(tabId: number | string, target: string, value: string, pref: EnginePreference = "auto"): Promise<{ selected: boolean; value: string; label: string; decision: RouteDecision }> {
     const { backend, decision } = await this.selectEngine(["synthetic_input"], pref);
-    await this.assertTabAllowed(backend, tabId);
-    const res = await backend.select(tabId, target, value);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    const res = await backend.select(resolvedId, target, value);
     return { selected: res.selected, value: res.value, label: res.label, decision };
   }
 
   async press(tabId: number | string, key: string, opts?: PressOptions, pref: EnginePreference = "auto"): Promise<{ pressed: boolean; key: string; decision: RouteDecision }> {
     const cap: Capability = opts?.trusted ? "trusted_input" : "synthetic_input";
     const { backend, decision } = await this.selectEngine([cap], pref);
-    await this.assertTabAllowed(backend, tabId);
-    const res = await backend.press(tabId, key, opts);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    const res = await backend.press(resolvedId, key, opts);
     return { pressed: res.pressed, key: res.key, decision };
   }
 
   async scroll(tabId: number | string, opts?: ScrollOptions, pref: EnginePreference = "auto"): Promise<{ scrolled: boolean; scrollX: number; scrollY: number; decision: RouteDecision }> {
     const { backend, decision } = await this.selectEngine(["dom_snapshot"], pref);
-    await this.assertTabAllowed(backend, tabId);
-    const res = await backend.scroll(tabId, opts);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    const res = await backend.scroll(resolvedId, opts);
     return { scrolled: res.scrolled, scrollX: res.scrollX, scrollY: res.scrollY, decision };
   }
 
   async waitFor(tabId: number | string, opts: WaitOptions, pref: EnginePreference = "auto"): Promise<{ matched: boolean; url: string; title: string; elapsedMs: number; decision: RouteDecision }> {
     const { backend, decision } = await this.selectEngine(["dom_snapshot"], pref);
-    await this.assertTabAllowed(backend, tabId);
-    const res = await backend.waitFor(tabId, opts);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    const res = await backend.waitFor(resolvedId, opts);
     return { matched: res.matched, url: res.url, title: res.title, elapsedMs: res.elapsedMs, decision };
   }
 
   async pageFetch(tabId: number | string, req: PageFetchRequest, pref: EnginePreference = "auto"): Promise<{ response: PageFetchResponse; decision: RouteDecision }> {
     this.assertUrlAllowed(req.url);
     const { backend, decision } = await this.selectEngine(["page_fetch"], pref);
-    await this.assertTabAllowed(backend, tabId);
-    return { response: await backend.pageFetch(tabId, req), decision };
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    return { response: await backend.pageFetch(resolvedId, req), decision };
   }
 
   async getCookies(url: string, pref: EnginePreference = "auto"): Promise<{ cookies: CookieEntry[]; decision: RouteDecision }> {
@@ -258,14 +328,14 @@ export class DualEngineRouter {
   async screenshot(tabId: number | string, opts?: ScreenshotOptions, pref: EnginePreference = "auto"): Promise<{ screenshot: ScreenshotResult; decision: RouteDecision }> {
     const cap: Capability = opts?.fullPage ? "full_page_screenshot" : "visible_screenshot";
     const { backend, decision } = await this.selectEngine([cap], pref);
-    await this.assertTabAllowed(backend, tabId);
-    return { screenshot: await backend.screenshot(tabId, opts), decision };
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    return { screenshot: await backend.screenshot(resolvedId, opts), decision };
   }
 
   async setFiles(tabId: number | string, selector: string, files: string[], pref: EnginePreference = "auto"): Promise<{ uploaded: boolean; count: number; decision: RouteDecision }> {
     const { backend, decision } = await this.selectEngine(["file_upload"], pref);
-    await this.assertTabAllowed(backend, tabId);
-    const res = await backend.setFiles(tabId, selector, files);
+    const resolvedId = await this.resolveAndAssertTab(backend, tabId);
+    const res = await backend.setFiles(resolvedId, selector, files);
     return { uploaded: res.uploaded, count: res.count, decision };
   }
 }

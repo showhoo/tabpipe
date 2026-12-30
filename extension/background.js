@@ -270,22 +270,38 @@ function disconnect() {
 async function waitForTabComplete(tabId, timeoutMs = 15000) {
   const current = await browser.tabs.get(tabId);
   if (current.status === "complete") return current;
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let done = false;
+    const cleanup = () => {
+      browser.tabs.onUpdated.removeListener(onUpdated);
+      browser.tabs.onRemoved.removeListener(onRemoved);
+      clearTimeout(timer);
+    };
     const finish = async () => {
       if (done) return;
       done = true;
-      browser.tabs.onUpdated.removeListener(onUpdated);
-      clearTimeout(timer);
-      resolve(await browser.tabs.get(tabId));
+      cleanup();
+      try {
+        resolve(await browser.tabs.get(tabId));
+      } catch {
+        reject(new Error(`Tab ${tabId} was closed before navigation completed.`));
+      }
     };
     const onUpdated = (id, info) => {
       if (id === tabId && info.status === "complete") {
         void finish();
       }
     };
+    const onRemoved = (id) => {
+      if (id === tabId && !done) {
+        done = true;
+        cleanup();
+        reject(new Error(`Tab ${tabId} was closed during navigation.`));
+      }
+    };
     const timer = setTimeout(() => void finish(), timeoutMs);
     browser.tabs.onUpdated.addListener(onUpdated);
+    browser.tabs.onRemoved.addListener(onRemoved);
   });
 }
 
@@ -364,8 +380,18 @@ function pageSnapshotFunc(maxNodes, maxTextChars) {
 }
 
 function pageClickFunc(target) {
+  const q1 = (root, s) => {
+    const d = root.querySelector(s);
+    if (d) return d;
+    const all = root.querySelectorAll("*");
+    for (let i = 0; i < all.length; i++) {
+      const sr = all[i].shadowRoot;
+      if (sr) { const m = q1(sr, s); if (m) return m; }
+    }
+    return null;
+  };
   const sel = target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target;
-  const el = document.querySelector(sel);
+  const el = q1(document, sel);
   if (!el) return { ok: false, error: `Element not found: ${target}` };
   el.scrollIntoView({ block: "center", inline: "center" });
   el.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
@@ -376,8 +402,18 @@ function pageClickFunc(target) {
 }
 
 function pageFillFunc(target, value, clear, submit) {
+  const q1 = (root, s) => {
+    const d = root.querySelector(s);
+    if (d) return d;
+    const all = root.querySelectorAll("*");
+    for (let i = 0; i < all.length; i++) {
+      const sr = all[i].shadowRoot;
+      if (sr) { const m = q1(sr, s); if (m) return m; }
+    }
+    return null;
+  };
   const sel = target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target;
-  const el = document.querySelector(sel);
+  const el = q1(document, sel);
   if (!el) return { ok: false, error: `Element not found: ${target}` };
   el.scrollIntoView({ block: "center", inline: "center" });
   el.focus();
@@ -402,8 +438,18 @@ function pageFillFunc(target, value, clear, submit) {
 }
 
 function pageHoverFunc(target) {
+  const q1 = (root, s) => {
+    const d = root.querySelector(s);
+    if (d) return d;
+    const all = root.querySelectorAll("*");
+    for (let i = 0; i < all.length; i++) {
+      const sr = all[i].shadowRoot;
+      if (sr) { const m = q1(sr, s); if (m) return m; }
+    }
+    return null;
+  };
   const sel = target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target;
-  const el = document.querySelector(sel);
+  const el = q1(document, sel);
   if (!el) return { ok: false, error: `Element not found: ${target}` };
   el.scrollIntoView({ block: "center", inline: "center" });
   el.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, cancelable: true }));
@@ -413,8 +459,18 @@ function pageHoverFunc(target) {
 }
 
 function pageSelectFunc(target, value) {
+  const q1 = (root, s) => {
+    const d = root.querySelector(s);
+    if (d) return d;
+    const all = root.querySelectorAll("*");
+    for (let i = 0; i < all.length; i++) {
+      const sr = all[i].shadowRoot;
+      if (sr) { const m = q1(sr, s); if (m) return m; }
+    }
+    return null;
+  };
   const sel = target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target;
-  const el = document.querySelector(sel);
+  const el = q1(document, sel);
   if (!el || el.tagName !== "SELECT") return { ok: false, error: `<select> element not found: ${target}` };
   const opts = Array.from(el.options || []);
   const wanted = String(value);
@@ -430,8 +486,18 @@ function pageSelectFunc(target, value) {
 }
 
 function pagePressFunc(key, target) {
+  const q1 = (root, s) => {
+    const d = root.querySelector(s);
+    if (d) return d;
+    const all = root.querySelectorAll("*");
+    for (let i = 0; i < all.length; i++) {
+      const sr = all[i].shadowRoot;
+      if (sr) { const m = q1(sr, s); if (m) return m; }
+    }
+    return null;
+  };
   const sel = target ? (target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target) : "";
-  const el = (sel ? document.querySelector(sel) : document.activeElement) || document.body;
+  const el = (sel ? q1(document, sel) : document.activeElement) || document.body;
   if (el && typeof el.focus === "function" && el !== document.body) el.focus();
   const init = { key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key, bubbles: true, cancelable: true };
   el.dispatchEvent(new KeyboardEvent("keydown", init));
@@ -443,9 +509,19 @@ function pagePressFunc(key, target) {
 }
 
 function pageScrollFunc(direction, pixels, target) {
+  const q1 = (root, s) => {
+    const d = root.querySelector(s);
+    if (d) return d;
+    const all = root.querySelectorAll("*");
+    for (let i = 0; i < all.length; i++) {
+      const sr = all[i].shadowRoot;
+      if (sr) { const m = q1(sr, s); if (m) return m; }
+    }
+    return null;
+  };
   if (target) {
     const sel = target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target;
-    const el = document.querySelector(sel);
+    const el = q1(document, sel);
     if (!el) return { ok: false, error: `Element not found: ${target}` };
     el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
     return { ok: true, scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY) };
@@ -459,11 +535,21 @@ function pageScrollFunc(direction, pixels, target) {
 }
 
 async function pageWaitFunc(selector, text, urlIncludes, timeoutMs) {
+  const q1 = (root, s) => {
+    const d = root.querySelector(s);
+    if (d) return d;
+    const all = root.querySelectorAll("*");
+    for (let i = 0; i < all.length; i++) {
+      const sr = all[i].shadowRoot;
+      if (sr) { const m = q1(sr, s); if (m) return m; }
+    }
+    return null;
+  };
   const started = Date.now();
   const limitMs = Math.min(Math.max(Number(timeoutMs) || 8000, 100), 30000);
   const deadline = started + limitMs;
   const check = () => {
-    if (selector && !document.querySelector(selector)) return false;
+    if (selector && !q1(document, selector)) return false;
     if (urlIncludes && !location.href.includes(urlIncludes)) return false;
     if (text && !(document.body?.innerText || "").includes(text)) return false;
     return true;
@@ -475,6 +561,29 @@ async function pageWaitFunc(selector, text, urlIncludes, timeoutMs) {
     await new Promise((r) => setTimeout(r, 120));
   }
   return { matched: check(), url: location.href, title: document.title, elapsedMs: Date.now() - started };
+}
+
+function pageTextFunc(target, maxChars) {
+  const q1 = (root, s) => {
+    const d = root.querySelector(s);
+    if (d) return d;
+    const all = root.querySelectorAll("*");
+    for (let i = 0; i < all.length; i++) {
+      const sr = all[i].shadowRoot;
+      if (sr) { const m = q1(sr, s); if (m) return m; }
+    }
+    return null;
+  };
+  const limit = Math.min(Math.max(Number(maxChars) || 12000, 1), 200000);
+  if (target) {
+    const sel = target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target;
+    const el = q1(document, sel);
+    if (!el) return { ok: false, error: `Element not found: ${target}` };
+    const raw = (el.innerText || el.textContent || "").trim();
+    return { ok: true, text: raw.slice(0, limit), truncated: raw.length > limit, url: location.href, title: document.title };
+  }
+  const raw = (document.body?.innerText || "").trim();
+  return { ok: true, text: raw.slice(0, limit), truncated: raw.length > limit, url: location.href, title: document.title };
 }
 
 async function pageFetchFunc(url, method, headers, body, credentials) {
@@ -580,16 +689,17 @@ async function pageExtractFunc(spec) {
   };
 
   const rows = roots.map((root) => {
+    const scope = root.shadowRoot || root;
     const row = {};
     for (const [key, rule] of Object.entries(spec.fields || {})) {
       let val = "";
       if (rule.multiple && rule.selector) {
-        val = Array.from(root.querySelectorAll(rule.selector))
+        val = queryAllDeep(scope, rule.selector, 50)
           .map((n) => readEl(n, rule).replace(/\s+/g, " ").trim())
           .filter(Boolean)
           .join(", ");
       } else {
-        const target = rule.selector ? root.querySelector(rule.selector) : root;
+        const target = rule.selector ? (queryAllDeep(scope, rule.selector, 1)[0] || root.querySelector(rule.selector)) : root;
         val = readEl(target, rule).replace(/\s+/g, " ").trim();
       }
       if (rule.maxLen && val.length > rule.maxLen) val = val.slice(0, rule.maxLen);
@@ -617,9 +727,49 @@ function safeStaticEvalFunc(expression) {
   // Structured page.read / page.links / page.tables / page.meta shortcuts
   if (expr.includes("document.querySelector('article, main") || expr.includes("word_count")) {
     const maxMatch = expr.match(/\.slice\(0,\s*(\d+)\)/);
-    const maxChars = maxMatch ? Math.min(Math.max(Number(maxMatch[1]), 1), 200000) : 6000;
+    const maxChars = maxMatch ? Math.min(Math.max(Number(maxMatch[1]), 1), 200000) : 8000;
     const root = document.querySelector('article, main, [role="main"]') || document.body;
-    const text = (root?.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
+    const skipTags = new Set(["NAV", "HEADER", "FOOTER", "ASIDE", "SCRIPT", "STYLE", "NOSCRIPT", "SVG"]);
+    const toMd = (node) => {
+      if (!node) return "";
+      if (node.nodeType === 3) return (node.nodeValue || "").replace(/[ \t]+/g, " ");
+      if (node.nodeType !== 1) return "";
+      const el = node;
+      const tag = el.tagName;
+      if (skipTags.has(tag) && el !== root) return "";
+      const role = el.getAttribute("role");
+      if ((role === "navigation" || role === "banner" || role === "contentinfo") && el !== root) return "";
+      if (tag === "PRE") {
+        const code = (el.textContent || "").replace(/\n+$/, "");
+        return `\n\n\`\`\`\n${code}\n\`\`\`\n\n`;
+      }
+      if (tag === "BR") return "\n";
+      let inner = "";
+      for (const child of el.childNodes) inner += toMd(child);
+      if (/^H[1-6]$/.test(tag)) {
+        const lvl = Number(tag[1]);
+        const clean = inner.replace(/\s+/g, " ").trim();
+        return clean ? `\n\n${"#".repeat(lvl)} ${clean}\n\n` : "";
+      }
+      if (tag === "LI") {
+        const clean = inner.replace(/\s+/g, " ").trim();
+        return clean ? `\n- ${clean}` : "";
+      }
+      if (tag === "BLOCKQUOTE") {
+        const clean = inner.replace(/\s+/g, " ").trim();
+        return clean ? `\n\n> ${clean}\n\n` : "";
+      }
+      if (tag === "CODE") {
+        const clean = inner.trim();
+        return clean ? `\`${clean}\`` : "";
+      }
+      if (tag === "P" || tag === "DIV" || tag === "SECTION" || tag === "ARTICLE" || tag === "TR") {
+        return `\n\n${inner}\n\n`;
+      }
+      return inner;
+    };
+    const md = toMd(root).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    const text = md || (root?.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
     const words = text ? text.split(/\s+/).length : 0;
     return { supported: true, value: { title: document.title, url: location.href, word_count: words, text: text.slice(0, maxChars), truncated: text.length > maxChars } };
   }
@@ -659,10 +809,12 @@ function safeStaticEvalFunc(expression) {
     };
   }
   if (expr.includes("document.querySelectorAll('table')")) {
-    const idxMatch = expr.match(/tables\[(\d+)\]/);
-    const tableIdx = idxMatch ? Number(idxMatch[1]) : 0;
+    const idxMatch = expr.match(/tableIdx\s*=\s*(-?\d+)|tables\[(\d+)\]/);
+    const requestedIdx = idxMatch ? Number(idxMatch[1] ?? idxMatch[2]) : -1;
     const tables = Array.from(document.querySelectorAll("table"));
-    const table = tables[tableIdx];
+    const table = requestedIdx >= 0
+      ? tables[requestedIdx]
+      : (tables.find((t) => t.querySelectorAll("tr").length >= 2) || tables[0]);
     if (!table) return { supported: true, value: [] };
     const trs = Array.from(table.querySelectorAll("tr"));
     if (trs.length === 0) return { supported: true, value: [] };
@@ -763,6 +915,58 @@ async function handleRpc(method, params) {
       await browser.tabs.update(tabId, { url });
       const loaded = await waitForTabComplete(tabId);
       return { url: loaded.url || url, title: loaded.title || "" };
+    }
+
+    case "tabs.focus": {
+      const tabId = Number(params.tabId);
+      const updated = await browser.tabs.update(tabId, { active: true });
+      if (updated && typeof updated.windowId === "number" && browser.windows?.update) {
+        await browser.windows.update(updated.windowId, { focused: true }).catch(() => {});
+      }
+      return { focused: true, engine: "extension" };
+    }
+
+    case "tabs.back": {
+      const tabId = Number(params.tabId);
+      if (typeof browser.tabs.goBack === "function") {
+        await browser.tabs.goBack(tabId);
+      }
+      const loaded = await waitForTabComplete(tabId, 6000);
+      return { url: loaded.url || "", title: loaded.title || "", engine: "extension" };
+    }
+
+    case "tabs.forward": {
+      const tabId = Number(params.tabId);
+      if (typeof browser.tabs.goForward === "function") {
+        await browser.tabs.goForward(tabId);
+      }
+      const loaded = await waitForTabComplete(tabId, 6000);
+      return { url: loaded.url || "", title: loaded.title || "", engine: "extension" };
+    }
+
+    case "tabs.reload": {
+      const tabId = Number(params.tabId);
+      await browser.tabs.reload(tabId);
+      const loaded = await waitForTabComplete(tabId);
+      return { url: loaded.url || "", title: loaded.title || "", engine: "extension" };
+    }
+
+    case "dom.text": {
+      const tabId = Number(params.tabId);
+      const [{ result }] = await browser.scripting.executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: pageTextFunc,
+        args: [params.target ? String(params.target) : "", Number(params.maxChars || 12000)],
+      });
+      if (!result || !result.ok) throw new Error(result?.error || "Text extraction failed");
+      return {
+        text: String(result.text || ""),
+        url: String(result.url || ""),
+        title: String(result.title || ""),
+        truncated: Boolean(result.truncated),
+        engine: "extension",
+      };
     }
 
     case "dom.snapshot": {
@@ -929,10 +1133,13 @@ async function handleRpc(method, params) {
       const tabId = Number(params.tabId);
       const tab = await browser.tabs.get(tabId);
       const format = params.format === "jpeg" ? "jpeg" : "png";
-      const dataUrl = await browser.tabs.captureVisibleTab(tab.windowId, {
+      const captureOpts = {
         format,
         ...(format === "jpeg" ? { quality: Number(params.quality || 90) } : {}),
-      });
+      };
+      const dataUrl = typeof browser.tabs.captureTab === "function"
+        ? await browser.tabs.captureTab(tabId, captureOpts)
+        : await browser.tabs.captureVisibleTab(tab.windowId, captureOpts);
       const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
       return { format, base64, fullPage: false, engine: "extension" };
     }

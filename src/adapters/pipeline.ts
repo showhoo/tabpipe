@@ -112,7 +112,12 @@ export async function runPipeline(
                 ? (resolveTemplate(step.fetch.headers, scope) as Record<string, string>)
                 : undefined;
               const body = step.fetch.body !== undefined ? String(resolveTemplate(step.fetch.body, scope)) : undefined;
-              results[idx] = await fetchJsonOrText(url, { method: step.fetch.method, headers, body }, targetPage);
+              try {
+                results[idx] = await fetchJsonOrText(url, { method: step.fetch.method, headers, body }, targetPage);
+              } catch {
+                // Individual fan-out item failures return null rather than aborting the whole batch
+                results[idx] = null;
+              }
             }
           };
           await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
@@ -181,10 +186,22 @@ export async function runPipeline(
       if ("sort" in step) {
         if (!Array.isArray(data)) continue;
         const by = typeof step.sort === "string" ? step.sort : step.sort.by;
+        if (!/^[a-zA-Z_$][a-zA-Z0-9_$.]*$/.test(by)) {
+          throw new TabPipeError(`Invalid sort property path "${by}".`, { code: "VALIDATION_ERROR" });
+        }
+        const readPath = (obj: unknown): unknown => {
+          let cur: unknown = obj;
+          for (const part of by.split(".")) {
+            if (cur === null || cur === undefined || typeof cur !== "object") return undefined;
+            if (part === "__proto__" || part === "constructor" || part === "prototype") return undefined;
+            cur = (cur as Record<string, unknown>)[part];
+          }
+          return cur;
+        };
         const desc = typeof step.sort === "string" ? false : step.sort.order === "desc";
         data = [...data].sort((a, b) => {
-          const av = evalExpression(`item.${by}`, { item: a });
-          const bv = evalExpression(`item.${by}`, { item: b });
+          const av = readPath(a);
+          const bv = readPath(b);
           if (typeof av === "number" && typeof bv === "number") return desc ? bv - av : av - bv;
           return desc ? String(bv ?? "").localeCompare(String(av ?? "")) : String(av ?? "").localeCompare(String(bv ?? ""));
         });

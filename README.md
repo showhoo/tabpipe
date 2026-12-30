@@ -95,11 +95,15 @@ node dist/cli/main.js doctor
    ```bash
    tabpipe browser tabs
    tabpipe browser snapshot
+   tabpipe browser text ".article-title"
    tabpipe browser wait ".loaded" --timeout 5000
    tabpipe browser select "#country" "Germany"
-   tabpipe page meta
+   tabpipe browser back
+   tabpipe page read --out article.md
    tabpipe page tables --out specs.csv
    tabpipe chatgpt export --out conversation.md
+   tabpipe adapters init myportal notices --browser
+   tabpipe adapters validate ~/.config/tabpipe/adapters/myportal-notices.yaml
    ```
 
 ## Unlock Engine 2 (WebDriver BiDi — Optional)

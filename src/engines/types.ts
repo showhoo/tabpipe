@@ -89,10 +89,15 @@ export interface EngineBackend {
   listTabs(): Promise<TabInfo[]>;
   openTab(url: string, opts?: OpenTabOptions): Promise<TabInfo>;
   closeTab(tabId: number | string): Promise<void>;
+  focusTab(tabId: number | string): Promise<{ focused: boolean; engine: EngineKind }>;
   navigate(tabId: number | string, url: string): Promise<{ url: string; title: string }>;
+  goBack(tabId: number | string): Promise<{ url: string; title: string; engine: EngineKind }>;
+  goForward(tabId: number | string): Promise<{ url: string; title: string; engine: EngineKind }>;
+  reload(tabId: number | string): Promise<{ url: string; title: string; engine: EngineKind }>;
   evaluate(tabId: number | string, expression: string, opts?: EvalOptions): Promise<unknown>;
   extract(tabId: number | string, spec: DomExtractSpec): Promise<DomExtractResult>;
   snapshot(tabId: number | string, opts?: SnapshotOptions): Promise<SnapshotResult>;
+  getText(tabId: number | string, target?: string, maxChars?: number): Promise<{ text: string; url: string; title: string; truncated: boolean; engine: EngineKind }>;
   click(tabId: number | string, target: string, opts?: ClickOptions): Promise<{ clicked: boolean; target: string; engine: EngineKind }>;
   fill(tabId: number | string, target: string, value: string, opts?: FillOptions): Promise<{ filled: boolean; target: string; engine: EngineKind }>;
   hover(tabId: number | string, target: string, opts?: HoverOptions): Promise<{ hovered: boolean; target: string; engine: EngineKind }>;

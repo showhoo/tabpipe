@@ -139,3 +139,38 @@ test("DualEngineRouter blocks snapshot, click, evaluate, and screenshot on alrea
   await assert.rejects(() => router.evaluate(99, "document.title"), DomainBlockedError);
   await assert.rejects(() => router.screenshot(99), DomainBlockedError);
 });
+
+test("DualEngineRouter translates WebExtension numeric tabId to matching BiDi context UUID across multiple open tabs", async () => {
+  let receivedBidiTabId: number | string = "";
+  const extMulti = {
+    kind: "extension" as const,
+    isAvailable: () => true,
+    capabilities: () => EXTENSION_CAPABILITIES,
+    listTabs: async () => [
+      { id: 101, title: "Docs", url: "https://isot.si/docs", active: false, engine: "extension" as const },
+      { id: 102, title: "Target App", url: "https://example.com/workspace", active: true, engine: "extension" as const },
+      { id: 103, title: "Other", url: "https://news.ycombinator.com", active: false, engine: "extension" as const },
+    ],
+  } as unknown as ExtensionEngine;
+
+  const bidiMulti = {
+    kind: "bidi" as const,
+    isAvailable: () => true,
+    connect: async () => true,
+    capabilities: () => BIDI_CAPABILITIES,
+    listTabs: async () => [
+      { id: "uuid-ctx-1", title: "Docs", url: "https://isot.si/docs", active: false, engine: "bidi" as const },
+      { id: "uuid-ctx-2", title: "Target App", url: "https://example.com/workspace", active: true, engine: "bidi" as const },
+      { id: "uuid-ctx-3", title: "Other", url: "https://news.ycombinator.com", active: false, engine: "bidi" as const },
+    ],
+    click: async (tabId: number | string, target: string) => {
+      receivedBidiTabId = tabId;
+      return { clicked: true, target, engine: "bidi" as const };
+    },
+  } as unknown as BidiEngine;
+
+  const router = new DualEngineRouter(extMulti, bidiMulti, () => openPolicy);
+  const res = await router.click(102, "@e4", { trusted: true }, "auto");
+  assert.equal(res.decision.engine, "bidi");
+  assert.equal(receivedBidiTabId, "uuid-ctx-2", "Numeric WebExtension tabId 102 must map to uuid-ctx-2 on BiDi auto-upgrade");
+});

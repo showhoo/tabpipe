@@ -205,8 +205,24 @@ export class ExtensionEngine implements EngineBackend {
     await this.rpc("tabs.close", { tabId: Number(tabId) });
   }
 
+  focusTab(tabId: number | string): Promise<{ focused: boolean; engine: "extension" }> {
+    return this.rpc("tabs.focus", { tabId: Number(tabId) });
+  }
+
   navigate(tabId: number | string, url: string): Promise<{ url: string; title: string }> {
     return this.rpc("tabs.navigate", { tabId: Number(tabId), url });
+  }
+
+  goBack(tabId: number | string): Promise<{ url: string; title: string; engine: "extension" }> {
+    return this.rpc("tabs.back", { tabId: Number(tabId) });
+  }
+
+  goForward(tabId: number | string): Promise<{ url: string; title: string; engine: "extension" }> {
+    return this.rpc("tabs.forward", { tabId: Number(tabId) });
+  }
+
+  reload(tabId: number | string): Promise<{ url: string; title: string; engine: "extension" }> {
+    return this.rpc("tabs.reload", { tabId: Number(tabId) });
   }
 
   evaluate(tabId: number | string, expression: string, opts?: EvalOptions): Promise<unknown> {
@@ -232,6 +248,10 @@ export class ExtensionEngine implements EngineBackend {
       maxNodes: opts?.maxNodes ?? 120,
       maxTextChars: opts?.maxTextChars ?? 4000,
     });
+  }
+
+  getText(tabId: number | string, target?: string, maxChars = 12000): Promise<{ text: string; url: string; title: string; truncated: boolean; engine: "extension" }> {
+    return this.rpc("dom.text", { tabId: Number(tabId), target, maxChars });
   }
 
   click(tabId: number | string, target: string, _opts?: ClickOptions): Promise<{ clicked: boolean; target: string; engine: "extension" }> {

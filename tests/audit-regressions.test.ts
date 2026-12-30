@@ -10,6 +10,7 @@ import WebSocket from "ws";
 import { AI_AND_KNOWLEDGE_ADAPTERS } from "../src/adapters/builtins/ai-workspace.js";
 import { decodeHtmlEntities, extractJsonArrayAfterKey } from "../src/adapters/builtins/marketing.js";
 import { evalExpression, resolveTemplate } from "../src/adapters/expr.js";
+import { runPipeline } from "../src/adapters/pipeline.js";
 import { AdapterRegistry } from "../src/adapters/registry.js";
 import { defineAdapter } from "../src/adapters/types.js";
 import { parseArgv } from "../src/cli/main.js";
@@ -254,4 +255,79 @@ test("Pure-Node build-extension.mjs produces deterministic byte-identical XPI ar
   execFileSync(process.execPath, [script], { stdio: "ignore" });
   const hash2 = createHash("sha256").update(fs.readFileSync(xpi)).digest("hex");
   assert.equal(hash1, hash2, "Rebuilding unchanged extension must yield identical SHA-256");
+});
+
+test("AdapterRegistry.validateSpec passes valid YAML adapters and catches broken expressions statically", async () => {
+  const reg = new AdapterRegistry();
+  const lobsters = await reg.loadYamlFile(path.join(process.cwd(), "examples", "adapters", "lobsters-hot.yaml"));
+  const okReport = reg.validateSpec(lobsters);
+  assert.equal(okReport.valid, true);
+  assert.deepEqual(okReport.errors, []);
+
+  const brokenReport = reg.validateSpec({
+    site: "bad site!",
+    name: "list",
+    description: "Broken expression test",
+    columns: ["CamelCol"],
+    pipeline: [{ map: { title: "${{ item..broken( }}" } }],
+  });
+  assert.equal(brokenReport.valid, false);
+  assert.ok(brokenReport.errors.some((e) => /Invalid site namespace/.test(e)));
+  assert.ok(brokenReport.errors.some((e) => /Invalid expression/.test(e)));
+  assert.ok(brokenReport.warnings.some((w) => /not snake_case/.test(w)));
+});
+
+test("Pipeline fan-out fetch tolerates single-item HTTP errors and validates sort.by paths", async () => {
+  const srv = http.createServer((req, res) => {
+    if (req.url === "/ids") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify([1, 2, 3]));
+      return;
+    }
+    if (req.url === "/item/2") {
+      res.writeHead(404);
+      res.end("deleted");
+      return;
+    }
+    const id = Number(req.url?.split("/").pop() ?? 0);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ id, score: id * 10 }));
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+  const port = (srv.address() as { port: number }).port;
+
+  const fakeCtx = {
+    client: new TabPipeClient(),
+    engine: "auto" as const,
+    args: {},
+    withPage: async <T>(): Promise<T> => {
+      throw new Error("unexpected browser");
+    },
+  };
+  const spec = defineAdapter({ site: "fan", name: "test", description: "fanout test", browser: false });
+
+  try {
+    const rows = (await runPipeline(
+      spec,
+      [
+        { fetch: { url: `http://127.0.0.1:${port}/ids` } },
+        { map: { id: "${{ item }}" } },
+        { fetch: { url: `http://127.0.0.1:${port}/item/\${{ item.id }}` } },
+        { filter: "Boolean(item && item.id)" },
+        { sort: { by: "score", order: "desc" } },
+      ],
+      fakeCtx,
+    )) as Array<{ id: number; score: number }>;
+    assert.deepEqual(rows, [
+      { id: 3, score: 30 },
+      { id: 1, score: 10 },
+    ]);
+
+    await assert.rejects(
+      () => runPipeline(spec, [{ select: "[1, 2]" }, { sort: "a; evil()" }], fakeCtx),
+      /Invalid sort property path/,
+    );
+  } finally {
+    await new Promise<void>((r) => srv.close(() => r()));
+  }
 });

@@ -125,19 +125,50 @@ const NEWS_AND_PAGE_ADAPTERS: AdapterSpec[] = [
   defineAdapter({
     site: "page",
     name: "read",
-    description: "Extract clean title, metadata and main text from a logged-in Firefox tab or URL",
+    description: "Extract clean semantic Markdown (headings, lists, code blocks) from a logged-in Firefox tab or URL",
     strategy: "auto",
     browser: true,
     args: [
       { name: "url", type: "string", positional: true, help: "Target URL (defaults to active Firefox tab)" },
-      { name: "max_chars", type: "int", default: 6000, help: "Maximum extracted text length" },
+      { name: "max_chars", type: "int", default: 8000, help: "Maximum extracted Markdown length" },
     ],
     columns: ["title", "url", "word_count", "text"],
     run: async (ctx) => {
-      const maxChars = Number(ctx.args.max_chars ?? 6000);
+      const maxChars = Number(ctx.args.max_chars ?? 8000);
       const expr = `(() => {
         const root = document.querySelector('article, main, [role="main"]') || document.body;
-        const text = (root?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim();
+        const skipTags = new Set(['NAV', 'HEADER', 'FOOTER', 'ASIDE', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG']);
+        const toMd = (node) => {
+          if (!node) return '';
+          if (node.nodeType === 3) return (node.nodeValue || '').replace(/[ \\t]+/g, ' ');
+          if (node.nodeType !== 1) return '';
+          const el = node;
+          const tag = el.tagName;
+          if (skipTags.has(tag) && el !== root) return '';
+          const role = el.getAttribute('role');
+          if ((role === 'navigation' || role === 'banner' || role === 'contentinfo') && el !== root) return '';
+          if (tag === 'PRE') return '\\n\\n\`\`\`\\n' + (el.textContent || '').replace(/\\n+$/, '') + '\\n\`\`\`\\n\\n';
+          if (tag === 'BR') return '\\n';
+          let inner = '';
+          for (const child of el.childNodes) inner += toMd(child);
+          if (/^H[1-6]$/.test(tag)) {
+            const clean = inner.replace(/\\s+/g, ' ').trim();
+            return clean ? '\\n\\n' + '#'.repeat(Number(tag[1])) + ' ' + clean + '\\n\\n' : '';
+          }
+          if (tag === 'LI') {
+            const clean = inner.replace(/\\s+/g, ' ').trim();
+            return clean ? '\\n- ' + clean : '';
+          }
+          if (tag === 'BLOCKQUOTE') {
+            const clean = inner.replace(/\\s+/g, ' ').trim();
+            return clean ? '\\n\\n> ' + clean + '\\n\\n' : '';
+          }
+          if (tag === 'CODE') return inner.trim() ? '\`' + inner.trim() + '\`' : '';
+          if (tag === 'P' || tag === 'DIV' || tag === 'SECTION' || tag === 'ARTICLE' || tag === 'TR') return '\\n\\n' + inner + '\\n\\n';
+          return inner;
+        };
+        const md = toMd(root).replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim();
+        const text = md || (root?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim();
         const words = text ? text.split(/\\s+/).length : 0;
         return {
           title: document.title,
@@ -194,13 +225,14 @@ const NEWS_AND_PAGE_ADAPTERS: AdapterSpec[] = [
     browser: true,
     args: [
       { name: "url", type: "string", positional: true, help: "Target URL (defaults to active tab)" },
-      { name: "table_index", type: "int", default: 0, help: "Zero-based table index on page" },
+      { name: "table_index", type: "int", default: -1, help: "Zero-based table index (-1 auto-picks first non-empty data table)" },
     ],
     run: async (ctx) => {
-      const tableIndex = Number(ctx.args.table_index ?? 0);
+      const tableIndex = Number(ctx.args.table_index ?? -1);
       const expr = `(() => {
+        const tableIdx = ${tableIndex};
         const tables = Array.from(document.querySelectorAll('table'));
-        const table = tables[${tableIndex}];
+        const table = tableIdx >= 0 ? tables[tableIdx] : (tables.find((t) => t.querySelectorAll('tr').length >= 2) || tables[0]);
         if (!table) return [];
         const trs = Array.from(table.querySelectorAll('tr'));
         if (trs.length === 0) return [];

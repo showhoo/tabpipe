@@ -457,12 +457,39 @@ export class TabPipeDaemon {
         const res = await this.router.closeTab(tabId, pref);
         return { data: { closed: true, tabId }, decision: res.decision };
       }
+      case "focus": {
+        const tabId = await this.resolveDefaultTabId(body, pref);
+        const res = await this.router.focusTab(tabId, pref);
+        return { data: { focused: res.focused, tabId }, decision: res.decision };
+      }
       case "navigate": {
         const targetUrl = String(body.url ?? "");
         if (!targetUrl) throw new ValidationError("Missing required parameter: url");
         const tabId = await this.resolveDefaultTabId(body, pref);
         const res = await this.router.navigate(tabId, targetUrl, pref);
         return { data: { tabId, url: res.url, title: res.title }, decision: res.decision };
+      }
+      case "back": {
+        const tabId = await this.resolveDefaultTabId(body, pref);
+        const res = await this.router.goBack(tabId, pref);
+        return { data: { tabId, url: res.url, title: res.title }, decision: res.decision };
+      }
+      case "forward": {
+        const tabId = await this.resolveDefaultTabId(body, pref);
+        const res = await this.router.goForward(tabId, pref);
+        return { data: { tabId, url: res.url, title: res.title }, decision: res.decision };
+      }
+      case "reload": {
+        const tabId = await this.resolveDefaultTabId(body, pref);
+        const res = await this.router.reload(tabId, pref);
+        return { data: { tabId, url: res.url, title: res.title }, decision: res.decision };
+      }
+      case "text": {
+        const tabId = await this.resolveDefaultTabId(body, pref);
+        const target = typeof body.target === "string" && body.target ? body.target : undefined;
+        const maxChars = typeof body.maxChars === "number" ? body.maxChars : undefined;
+        const res = await this.router.getText(tabId, target, maxChars, pref);
+        return { data: { text: res.text, url: res.url, title: res.title, truncated: res.truncated, tabId }, decision: res.decision };
       }
       case "eval": {
         const expression = String(body.expression ?? "");

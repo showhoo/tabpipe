@@ -343,24 +343,39 @@ export class BidiEngine implements EngineBackend {
       contexts?: Array<{ context: string; url: string }>;
     };
     const contexts = res.contexts ?? [];
-    const tabs: TabInfo[] = [];
-    for (let i = 0; i < contexts.length; i++) {
-      const c = contexts[i]!;
-      let title = "";
-      try {
-        title = String((await this.evalInContext(c.context, "document.title", { timeoutMs: 1500 })) ?? "");
-      } catch {
-        title = "";
-      }
-      tabs.push({
-        id: c.context,
-        title,
-        url: c.url,
-        active: i === 0,
-        engine: "bidi",
-      });
-    }
-    return tabs;
+    const metas = await Promise.all(
+      contexts.map(async (c) => {
+        try {
+          const info = (await this.evalInContext(
+            c.context,
+            "({ title: document.title || '', focused: document.hasFocus(), visible: document.visibilityState === 'visible' })",
+            { timeoutMs: 1000 },
+          )) as { title?: string; focused?: boolean; visible?: boolean } | string | null;
+          if (typeof info === "string") {
+            return { title: info, focused: false, visible: false };
+          }
+          return {
+            title: String(info?.title ?? ""),
+            focused: Boolean(info?.focused),
+            visible: Boolean(info?.visible),
+          };
+        } catch {
+          return { title: "", focused: false, visible: false };
+        }
+      }),
+    );
+
+    let activeIdx = metas.findIndex((m) => m.focused);
+    if (activeIdx === -1) activeIdx = metas.findIndex((m) => m.visible);
+    if (activeIdx === -1) activeIdx = 0;
+
+    return contexts.map((c, i) => ({
+      id: c.context,
+      title: metas[i]?.title ?? "",
+      url: c.url,
+      active: i === activeIdx,
+      engine: "bidi" as const,
+    }));
   }
 
   async openTab(url: string, _opts?: OpenTabOptions): Promise<TabInfo> {
@@ -375,11 +390,44 @@ export class BidiEngine implements EngineBackend {
     await this.send("browsingContext.close", { context });
   }
 
+  async focusTab(tabId: number | string): Promise<{ focused: boolean; engine: "bidi" }> {
+    const context = await this.resolveContextId(tabId);
+    await this.send("browsingContext.activate", { context });
+    return { focused: true, engine: "bidi" };
+  }
+
   async navigate(tabId: number | string, url: string): Promise<{ url: string; title: string }> {
     const context = await this.resolveContextId(tabId);
     await this.send("browsingContext.navigate", { context, url, wait: "complete" });
     const title = String((await this.evalInContext(context, "document.title", { timeoutMs: 2000 }).catch(() => "")) ?? "");
     return { url, title };
+  }
+
+  async goBack(tabId: number | string): Promise<{ url: string; title: string; engine: "bidi" }> {
+    const context = await this.resolveContextId(tabId);
+    await this.send("browsingContext.traverseHistory", { context, delta: -1 }).catch(async () => {
+      await this.evalInContext(context, "history.back()");
+    });
+    await new Promise((r) => setTimeout(r, 250));
+    const meta = (await this.evalInContext(context, "({ url: location.href, title: document.title })", { timeoutMs: 3000 }).catch(() => ({}))) as { url?: string; title?: string };
+    return { url: String(meta.url ?? ""), title: String(meta.title ?? ""), engine: "bidi" };
+  }
+
+  async goForward(tabId: number | string): Promise<{ url: string; title: string; engine: "bidi" }> {
+    const context = await this.resolveContextId(tabId);
+    await this.send("browsingContext.traverseHistory", { context, delta: 1 }).catch(async () => {
+      await this.evalInContext(context, "history.forward()");
+    });
+    await new Promise((r) => setTimeout(r, 250));
+    const meta = (await this.evalInContext(context, "({ url: location.href, title: document.title })", { timeoutMs: 3000 }).catch(() => ({}))) as { url?: string; title?: string };
+    return { url: String(meta.url ?? ""), title: String(meta.title ?? ""), engine: "bidi" };
+  }
+
+  async reload(tabId: number | string): Promise<{ url: string; title: string; engine: "bidi" }> {
+    const context = await this.resolveContextId(tabId);
+    await this.send("browsingContext.reload", { context, wait: "complete" });
+    const meta = (await this.evalInContext(context, "({ url: location.href, title: document.title })", { timeoutMs: 3000 }).catch(() => ({}))) as { url?: string; title?: string };
+    return { url: String(meta.url ?? ""), title: String(meta.title ?? ""), engine: "bidi" };
   }
 
   async evaluate(tabId: number | string, expression: string, opts?: EvalOptions): Promise<unknown> {
@@ -469,7 +517,16 @@ export class BidiEngine implements EngineBackend {
     const maxText = opts?.maxTextChars ?? 4000;
     const expr = `(() => {
       const sel = 'a[href],button,input,textarea,select,[role="button"],[role="link"],[role="textbox"],[contenteditable="true"]';
-      const els = Array.from(document.querySelectorAll(sel));
+      const queryAllDeep = (root, s) => {
+        const found = Array.from(root.querySelectorAll(s));
+        const walk = root.querySelectorAll('*');
+        for (let i = 0; i < walk.length && found.length < ${maxNodes * 3}; i++) {
+          const sr = walk[i].shadowRoot;
+          if (sr) found.push(...queryAllDeep(sr, s));
+        }
+        return found;
+      };
+      const els = queryAllDeep(document, sel);
       const nodes = [];
       let idx = 0;
       for (const el of els) {
@@ -504,13 +561,52 @@ export class BidiEngine implements EngineBackend {
     return (await this.evaluate(tabId, expr)) as SnapshotResult;
   }
 
+  async getText(tabId: number | string, target?: string, maxChars = 12000): Promise<{ text: string; url: string; title: string; truncated: boolean; engine: "bidi" }> {
+    const context = await this.resolveContextId(tabId);
+    const limit = Math.min(Math.max(maxChars, 1), 200000);
+    const sel = target ? (target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target) : "";
+    const res = (await this.evalInContext(
+      context,
+      `(() => {
+        const q1 = (root, s) => {
+          const d = root.querySelector(s); if (d) return d;
+          for (const n of root.querySelectorAll('*')) { if (n.shadowRoot) { const m = q1(n.shadowRoot, s); if (m) return m; } }
+          return null;
+        };
+        if (${JSON.stringify(sel)}) {
+          const el = q1(document, ${JSON.stringify(sel)});
+          if (!el) return { ok: false, error: 'Element not found: ' + ${JSON.stringify(target ?? "")} };
+          const raw = (el.innerText || el.textContent || '').trim();
+          return { ok: true, text: raw.slice(0, ${limit}), truncated: raw.length > ${limit}, url: location.href, title: document.title };
+        }
+        const raw = (document.body?.innerText || '').trim();
+        return { ok: true, text: raw.slice(0, ${limit}), truncated: raw.length > ${limit}, url: location.href, title: document.title };
+      })()`,
+    )) as { ok: boolean; error?: string; text?: string; truncated?: boolean; url?: string; title?: string };
+    if (!res.ok) {
+      throw new TabPipeError(res.error ?? "Text extraction failed", { code: "EXECUTION_ERROR" });
+    }
+    return {
+      text: res.text ?? "",
+      url: res.url ?? "",
+      title: res.title ?? "",
+      truncated: Boolean(res.truncated),
+      engine: "bidi",
+    };
+  }
+
   async click(tabId: number | string, target: string, opts?: ClickOptions): Promise<{ clicked: boolean; target: string; engine: "bidi" }> {
     const context = await this.resolveContextId(tabId);
     const selector = target.startsWith("@e") ? `[data-tabpipe-ref="${target}"]` : target;
     const box = (await this.evaluate(
       context,
       `(() => {
-        const el = document.querySelector(${JSON.stringify(selector)});
+        const q1 = (root, s) => {
+          const d = root.querySelector(s); if (d) return d;
+          for (const n of root.querySelectorAll('*')) { if (n.shadowRoot) { const m = q1(n.shadowRoot, s); if (m) return m; } }
+          return null;
+        };
+        const el = q1(document, ${JSON.stringify(selector)});
         if (!el) return null;
         el.scrollIntoView({ block: 'center', inline: 'center' });
         const r = el.getBoundingClientRect();
@@ -539,7 +635,17 @@ export class BidiEngine implements EngineBackend {
         ],
       });
     } else {
-      await this.evaluate(context, `document.querySelector(${JSON.stringify(selector)})?.click()`);
+      await this.evaluate(
+        context,
+        `(() => {
+          const q1 = (root, s) => {
+            const d = root.querySelector(s); if (d) return d;
+            for (const n of root.querySelectorAll('*')) { if (n.shadowRoot) { const m = q1(n.shadowRoot, s); if (m) return m; } }
+            return null;
+          };
+          q1(document, ${JSON.stringify(selector)})?.click();
+        })()`,
+      );
     }
     return { clicked: true, target, engine: "bidi" };
   }
@@ -582,7 +688,12 @@ export class BidiEngine implements EngineBackend {
     const box = (await this.evaluate(
       context,
       `(() => {
-        const el = document.querySelector(${JSON.stringify(selector)});
+        const q1 = (root, s) => {
+          const d = root.querySelector(s); if (d) return d;
+          for (const n of root.querySelectorAll('*')) { if (n.shadowRoot) { const m = q1(n.shadowRoot, s); if (m) return m; } }
+          return null;
+        };
+        const el = q1(document, ${JSON.stringify(selector)});
         if (!el) return null;
         el.scrollIntoView({ block: 'center', inline: 'center' });
         const r = el.getBoundingClientRect();
@@ -609,8 +720,12 @@ export class BidiEngine implements EngineBackend {
       await this.evaluate(
         context,
         `(() => {
-          const el = document.querySelector(${JSON.stringify(selector)});
-          el?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+          const q1 = (root, s) => {
+            const d = root.querySelector(s); if (d) return d;
+            for (const n of root.querySelectorAll('*')) { if (n.shadowRoot) { const m = q1(n.shadowRoot, s); if (m) return m; } }
+            return null;
+          };
+          q1(document, ${JSON.stringify(selector)})?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
         })()`,
       );
     }
@@ -623,7 +738,12 @@ export class BidiEngine implements EngineBackend {
     const res = (await this.evaluate(
       context,
       `(() => {
-        const el = document.querySelector(${JSON.stringify(selector)});
+        const q1 = (root, s) => {
+          const d = root.querySelector(s); if (d) return d;
+          for (const n of root.querySelectorAll('*')) { if (n.shadowRoot) { const m = q1(n.shadowRoot, s); if (m) return m; } }
+          return null;
+        };
+        const el = q1(document, ${JSON.stringify(selector)});
         if (!el || el.tagName !== 'SELECT') return { ok: false, error: '<select> element not found' };
         const opts = Array.from(el.options || []);
         const wanted = ${JSON.stringify(String(value))};
